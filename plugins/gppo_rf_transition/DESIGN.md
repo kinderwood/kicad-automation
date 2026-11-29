@@ -1,88 +1,157 @@
-# RF authoring contract
+# GPPO RF Transition Designer design
 
-The physical contract between footprints, transitions and the Workflow, including
-agreed behaviour not yet implemented, is in
-`docs/rf-transition-contract.md`. This file covers the artifact format.
-The format is changed directly when the contract changes: there are no
-migrations, and an artifact of an earlier envelope or payload schema is
-rejected and regenerated from its source.
+The Designer is a librarian authoring tool. It reads approved base
+footprints, validates recipes, previews generated geometry and saves
+data-only library files. The [RF transition contract](../../docs/rf-transition-contract.md)
+defines the physical geometry and the Workflow's placement responsibilities.
 
-The artifact file is the boundary between independently distributed librarian
-and layout tools. Neither code import nor a running authoring plugin is needed
-for placement. The saved exact payload is authoritative. Recipe reopening is a
-separate operation that requires a known generator/schema and verifies exact
-regeneration; consuming saved output must not execute authoring code.
+## Authoring UI
 
-`gppo.artifact/3.x` carries the transition's name, kind, payload schema, full
-recipe, exact payload, compatibility and required native capabilities.
-`gppo.rf-recipe/4.0` fixes the generator identity/version, all parameters,
-units and dependency descriptor. Compatibility is the footprint identity and
-hash, mount type, mount side and `copper_layer_count`; the exit layer is the
-payload's signal layer role. A transition is netclass-agnostic: nothing in a
-recipe or an artifact names a netclass. Stackup identity is the layer count:
-layer names inside a recipe and payload are KiCad's literal names for it, and
-nothing compares a name list. The base-part descriptor names no stackup, so a
-changed layer count never forces the source to be inspected again.
+Use the Connector to Interposer Workflow shell for a six-step authoring flow.
+The steps below define the agreed behavior. The exact frames and visual
+treatments remain exploratory. [RF Transition Designer proposal](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=379-2)
 
-A transition is identified by its name. It has no revision number, no parent
-or clone lineage and no timestamp, and it is not immutable: saving again under
-the same name replaces the file. Its file is `<name>.gppo-rf.json` in a
-library directory, and the directory itself is the catalog; there is no
-manifest. "Last saved" is the file's modification time. A save writes the
-whole file to a same-directory staging file and moves it into place, so a
-failed write cannot leave a truncated transition; identical content is not
-rewritten. Replacing existing content needs the caller's explicit overwrite
-flag, which the dialog sets only after asking. A consumer that needs to know
-whether a library transition changed compares the envelope hash with the one
-it pinned.
+1. **Transitions Library.** Search and filter the library by its tabular
+   metadata. Show **Name**, **Connector**, **Signal pin type**, **# PCB layers**,
+   **Signal layer** and **Last saved**. Use the file's modification time
+   for **Last saved**. Keep previews and thumbnails out of the library.
+   Provide **New** and **Duplicate** and set the name here. Duplicating
+   copies the settings, retains incompatible values and shows validation
+   errors so the librarian can resolve them.
+2. **Connector.** Select a librarian-approved source footprint. Expose
+   pad-role and mount-side overrides in a separate **Pinout** tab. Use pin 1
+   for signal, pin 2 for ground and front mounting by default.
+3. **Layers.** Set the PCB copper layer count and the signal exit layer.
+4. **Transition.** Organize the geometry controls in tabs. Show fit-to-view
+   plan and cross-section previews here. The plan view displays one opaque
+   layer at a time. Offer optional dimensions for via hole and pad, antipad,
+   signal width, ground gap, channel width, ring diameter, via diameter and
+   pad. Flat and realistic cross-section rendering are preferred view options
+   if both can be supported.
+5. **Review RF transition.** Present validation findings before saving.
+   Warnings allow saving. A blocking finding requires correction.
+6. **Save RF transition.** Save to the library directory. Confirm before
+   replacing different content under the same name. Preserve identical files
+   and their modification times.
+
+Keep the active transition name visible after the library step. Placement of
+the name within the shell is open. Library identity is the name, with no
+draft, revision or lineage records. Transitions serve any netclass. An
+impedance field is deferred.
+
+The shipped wx dialog exposes the full declarative recipe as JSON. It asks
+for the pad roles at each source selection, displays a layer-filtered preview
+after validation and enables saving for the validated name and recipe.
+Editing either clears the preview and disables saving. Opening verifies the
+saved payload and revalidates the loaded form. When the current recipe's
+source was selected directly, saving rechecks its pinned hash. The dialog
+saves library artifacts only.
+
+### Starting recipe
+
+Use mils for PCB dimensions at the input boundary and the source part's
+native units for part dimensions. Geometry and storage use millimetres,
+with one exact conversion at the boundary.
+
+| Setting | Default |
+|---|---|
+| Layers and exit | Four copper layers, exit on `In2.Cu` |
+| SMD signal microvias | 5 mil (0.127 mm) drill, 10 mil (0.254 mm) pad |
+| Ground vias | Stacked microvias with the same drill and pad, centered on the annular ground pad's mid-radius |
+| Ground arc | 11 positions from 30° to 330°, spaced by 30° |
+| Trace and ground-pour gap | 10 mil (0.254 mm) trace and 8 mil (0.2032 mm) gap |
+| Antipads | 43 mil (1.0922 mm) on each required layer |
+| Signal tuning | 25 mil (0.635 mm) on the exit layer and, for SMD, 21 mil (0.5334 mm) on the layer one step toward the mount |
+| Ground tuning and clock | No ground overlays and 0° |
+
+For the example GPPO the ground ring radius is 43.75 mil (1.11125 mm).
+The first land clears the exit corridor by 0.098 mm (3.9 mil), requiring
+an offset of at least 24.3°. Neighbouring lands are 0.575 mm apart.
+The same pattern also validates as a staggered ring. The default 2.5 mil
+microvia annular ring meets the warning threshold exactly.
+
+The current generator initializes the 21 mil SMD tuning diameter on
+`In1.Cu`. For the default front mount this is the layer one step toward the
+mount. Back-mounted SMD sources need the corresponding layer settings
+reviewed before saving.
+
+## Artifact boundary
+
+The Designer writes the `gppo.artifact/3.0` envelope. Supported consumers read
+the `3.x` envelope with a `gppo.rf/2.0` payload. The envelope fields are
+`schema`, `name`, `kind` (`rf-transition`), `payload_schema`, `recipe`,
+`payload`, `compatibility`, `required_capabilities` and `hashes`.
+`compatibility` contains `part_id`, `part_sha256`, `mount`, `side` and
+`copper_layer_count`. The exit layer is `payload.layer_roles.signal`.
+
+The `gppo.rf-recipe/4.0` recipe pins generator identity and version, units,
+parameters and the inspected source descriptor. Source inspection is
+independent of stackup. Reopening requires a known generator and recipe
+schema and exact payload regeneration. Placement uses the validated saved
+payload directly, independently of a running Designer or a reopenable recipe.
+Regenerate artifacts from their source when the envelope or payload schema
+is unsupported.
 
 Canonical JSON is UTF-8 with `sort_keys=True`, `separators=(',', ':')`,
-`ensure_ascii=False`, `allow_nan=False`. SHA-256 hashes cover the recipe and
-payload independently, and the complete envelope excluding its `hashes` member.
-A changed name or compatibility entry therefore changes the envelope hash.
-Object iteration follows explicit stackup order, so round-tripping the sorted
-JSON object keys does not change generated object-list ordering. These are
-integrity checks, not signatures or proof of librarian approval.
+`ensure_ascii=False` and `allow_nan=False`. SHA-256 covers the `recipe`,
+the `payload` and the complete `artifact` excluding `hashes`. Changing the
+name or compatibility changes the envelope hash. Object iteration follows
+explicit stackup order, so sorting JSON keys preserves object-list order.
+Hashes verify integrity. Approval comes from the librarian's source selection.
 
-The payload `gppo.rf/2.0` fixes millimetres and `x-right-y-up-ccw`; the anchors
-are signal [0,0], local exit +X and the handoff at the end of the exit trace.
-Its net roles are `signal`/`ground`; layer roles identify literal mount/signal
-(exit) layers. Clock is a separately recorded default pose so consumers do not
-rotate local geometry twice. Objects have stable local IDs and are actual
-vias, net copper circles, polygon pour keepouts and the one exit trace. Every
-via carries `"fill": "copper"`; a consumer must mark it filled. Copper and
-keepout objects carry a `purpose`. No embedded executable generators belong in
-this payload. The required capabilities `native-tracks` and `filled-vias` make
-a consumer that cannot create the trace or set the fill reject the artifact
-rather than drop either.
+Payload geometry uses millimetres and `x-right-y-up-ccw`. `net_roles` are
+`signal` and `ground`. `layer_roles` are the literal KiCad `mount` and `signal`
+layers. The anchors are `signal` at `[0, 0]`, `exit_direction_deg` at `0` and
+`handoff` at the trace end. `default_clock_deg` is a separate default pose.
+Objects use stable local IDs.
 
-Validation raises on the first blocking finding. Non-blocking findings are
-returned beside the payload by `review_recipe` and are not saved in the
-artifact; they never change the payload. A structured list of all blocking
-findings is future work.
+| Object `type` | Fields and constraints |
+|---|---|
+| `via` | `id`, `net`, `at`, `layers`, `diameter`, `drill`, `via_type` (`through` or `microvia`), `fill` (`copper`) |
+| `copper` | `id`, `net`, `shape` (`circle`), `at`, `layer`, `diameter`, `purpose` (`signal-overlay`, `ground-overlay` or `ground-disc`) |
+| `keepout` | `id`, `net`, `shape` (`polygon`), `layers`, `points`, `prohibit` (`["copperpour"]`), `purpose` (`antipad` or `exit-corridor`), plus `tolerance_mm` for an antipad |
+| `track` | Exactly one, with `id` `exit-trace`, `net` `signal`, `layer`, `width`, `start` at `[0, 0]` and `end` at the handoff |
 
-Approved base geometry remains unchanged. A circular enlargement is emitted
-only above the minimum base/via land size. This preserves the distinction
-between omitting an RF overlay and removing a source part's minimum copper.
-A through-hole pad set to remove unused layers and keep start and end has its
-land on both outer layers and on the exit layer, where the exit trace
-connects; the model treats every other inner layer as the bare barrel.
-No footprint mirror is created because it would not represent actual routing
-vias. Project manifests, rather than library pad UUIDs or footprint fields,
-remain the consumer's ownership authority.
+The required native capabilities are `native-vias`, `net-copper-shapes`,
+`layer-rule-areas`, `native-tracks` and `filled-vias`. Add
+`adjacent-microvia-stacks` when a payload contains microvias. A consumer must
+reject an artifact whose required capabilities it cannot satisfy.
 
-The exit test uses complete layer-specific ground envelopes, including drilled
-barrels, native lands and overlays. Floating-point contact tolerance is 1e-9 mm;
-true tangency is accepted. Antipad polygon edges circumscribe the intended
-circle with <=0.001 mm radial overshoot. Native consumers must preserve these
-exact saved vertices rather than retessellate a differently sized opening.
+The library directory itself is the catalog. It contains one
+`<name>.gppo-rf.json` per transition, with no manifest or embedded timestamp.
+Saving uses same-directory staging and atomic placement. An explicit
+overwrite can replace a concurrent save. The Workflow compares the envelope
+hash with its pinned copy to detect changes. Project manifests own placed
+instances and their UUIDs.
 
-The wx dialog performs read/preview/save library actions only. It does not
-create board geometry, mutate the current board, invoke Workflow, regenerate
-interposer parts or silently revise placed instances. Native source inspection
-uses pcbnew for actual pad geometry and data-only S-expression inspection for
-the exact annular custom ground pad, because the binding's primitive
-shared-pointer vector cannot be iterated reliably. A ground pad of any other
-shape and unsupported signal constructions block explicitly. The ground pad's
-zone connection is resolved through KiCad's own inheritance: pad, then
-footprint; a chain that ends at the zone default is rejected.
+## Implementation interfaces
+
+- `model.py` has no KiCad or Workflow imports. `default_recipe(part)`
+  constructs the starting recipe and `ground_ring_default_radius(part)`
+  returns the via-in-pad radius. `review_recipe(recipe)` returns
+  `{"payload": …, "warnings": […]}` or raises `RFError` at the first blocking
+  finding. `generate_payload` and `recipe_warnings` expose the corresponding
+  fields. Each warning has `code`, `subject` and `message`. Measured warnings
+  also carry `value_mm` and `limit_mm`. Warnings are derived on review and are
+  absent from the saved artifact.
+- `native.read_base_part(path, signal_pad="1", ground_pad="2", side="front",
+  approved=False)` uses pcbnew for pad geometry and data-only S-expression
+  inspection for the exact annular custom primitive, whose shared-pointer
+  vector the binding cannot reliably iterate. It pins the source hash,
+  identity and filename together with approval, mount, side, pad roles,
+  signal geometry, ground annulus diameters and solid ground zone connection.
+- `make_artifact(recipe, name)`, `load_artifact(path, reopen=False)`,
+  `artifact_path(directory, name)` and
+  `save_artifact(directory, artifact, overwrite=False)` build, read and
+  publish files. Saving different content to an existing name without
+  explicit overwrite raises `RFExistsError`.
+- `list_library(directory)` sorts rows by name. Each row has `name`,
+  `connector` (part ID), `pin_type` (`through-hole` or `SMD`),
+  `copper_layer_count`, `exit_layer`, `last_modified` (filesystem seconds
+  since the epoch), `path` and `error`. An unreadable artifact keeps its file
+  basename as the name, leaves its transition fields empty and gives the reason
+  in `error`.
+- `GPPORFTransitionDesignerPlugin` is registered as `PLUGIN` on KiCad import.
+  RF coverage lives in [test_gppo_rf_transition.py](../../tests/test_gppo_rf_transition.py).
+  Use the [development environment guide](../../docs/development-environment.md)
+  for validation commands.

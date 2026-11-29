@@ -12,12 +12,10 @@ and saved native KiCad mechanical project:
 
 The matching files are `inputs/netlist-X.csv`, `inputs/netlist-X.xlsx`,
 `inputs/dxf-X-mils.dxf`, `inputs/positions-X.json`, `mechanical-X.kicad_pcb`,
-and `mechanical-X.kicad_pro`, where `X` is A, B, or C. There are no separate
-"mixed" workbook variants.
+and `mechanical-X.kicad_pro`, where `X` is A, B, or C.
 
 All schematic symbols are in `library/Example.kicad_sym`, and all connector and
-interposer footprints are in `library/Example.pretty`. The separate
-`Example-DC` symbol library is intentionally gone. The GPPO symbol uses the
+interposer footprints are in `library/Example.pretty`. The GPPO symbol uses the
 conventional coaxial presentation, with pin 1 as the center conductor and pin 2
 as the shield. `DSub_9` is a single-unit nine-pin symbol paired with
 `DSub_9_Pins_Vertical`.
@@ -81,11 +79,8 @@ plugin has matured and the user explicitly requests implementation.
 
 ## Manual workflow
 
-The A/B/C files describe the intended future revision states. The currently
-demonstrated path is a fresh C run using `mechanical-C.kicad_pcb`,
-`netlist-C.xlsx`, and `positions-C.json`. Do not treat the presence of the A/B
-fixtures as evidence that automated fresh A/B runs or cross-revision updates are
-supported.
+For a fresh C run, use `mechanical-C.kicad_pcb`, `netlist-C.xlsx`, and
+`positions-C.json`.
 
 A uses one 14-position row per gang at 150 mil pitch. B and C use two
 seven-position rows at 150 mil X/Y pitch with a -90-degree pattern rotation;

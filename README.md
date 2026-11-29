@@ -25,7 +25,7 @@ interposer parts, reconciles native mechanical geometry, and applies reviewed
 updates to the open project while preserving designer-owned content. Its validated connector profile currently has one signal contact
 and one ground/shield contact.
 The separate [RF Transition Designer](plugins/gppo_rf_transition/README.md)
-lets librarians author immutable RF geometry artifacts. Neither tool invokes
+lets librarians create and update named RF transitions. Neither tool invokes
 the BGA Interposer Wizard. These new packages are testing builds, not qualified
 RF or manufacturing tools.
 
@@ -34,8 +34,8 @@ See the [worked example](examples/gppo_demo/README.md) and
 
 ## Runtime compatibility
 
-All distributed tools support exactly KiCad 10.0.0 and 10.0.8. Other KiCad
-versions are not part of the supported or tested matrix.
+All distributed tools support KiCad 10.0.0 through 10.0.8. We test on 10.0.0
+and 10.0.8.
 
 ## Repository layout
 

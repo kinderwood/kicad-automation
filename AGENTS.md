@@ -14,9 +14,8 @@ legacy interfaces/formats, or fallback behavior. Change internal APIs and
 persisted development formats directly; update implementation, tests, fixtures,
 and examples together, and remove obsolete compatibility code within task scope.
 
-The supported and tested runtime matrix remains exactly KiCad 10.0.0 and 10.0.8.
-KiCad 9 and other versions are unsupported. Do not change this matrix without an
-explicit project decision.
+Support KiCad 10.0.0 through 10.0.8. Run compatibility tests on 10.0.0 and
+10.0.8.
 
 ## Before changing a tool
 
@@ -33,9 +32,11 @@ explicit project decision.
 
 ## UI design
 
-UI work on the Connector to Interposer Workflow follows the Figma design file
-and the standing rules in `plugins/connector_interposer_workflow/DESIGN.md`
-("Design source and standing rules"). Read that section before changing UI.
+Use Figma for screens, components, visual states and design alternatives.
+The Workflow Spec pages guide implementation. The RF Designer proposal is
+for exploring the UI. Keep agreed behavior in the tool’s DESIGN.md, usage in
+its README, and cross-tool RF geometry rules in the shared contract. Git
+preserves change history. Update the document that owns a rule once.
 
 ## Environment and validation
 
