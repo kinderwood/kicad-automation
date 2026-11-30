@@ -55,7 +55,9 @@ Use mils for PCB dimensions at the input boundary and the source part's
 native units for part dimensions. Geometry and storage use millimetres,
 with one exact conversion at the boundary.
 
-| Setting | Default |
+The current generator uses these example dimensions.
+
+| Setting | Starting value |
 |---|---|
 | Layers and exit | Four copper layers, exit on `In2.Cu` |
 | SMD signal microvias | 5 mil (0.127 mm) drill, 10 mil (0.254 mm) pad |
@@ -63,7 +65,7 @@ with one exact conversion at the boundary.
 | Ground arc | 11 positions from 30° to 330°, spaced by 30° |
 | Trace and ground-pour gap | 10 mil (0.254 mm) trace and 8 mil (0.2032 mm) gap |
 | Antipads | 43 mil (1.0922 mm) on each required layer |
-| Signal tuning | 25 mil (0.635 mm) on the exit layer and, for SMD, 21 mil (0.5334 mm) on the layer one step toward the mount |
+| Signal tuning | 25 mil (0.635 mm) on the exit layer and, for SMD, 21 mil (0.5334 mm) on physical L2 |
 | Ground tuning and clock | No ground overlays and 0° |
 
 For the example GPPO the ground ring radius is 43.75 mil (1.11125 mm).
@@ -71,11 +73,6 @@ The first land clears the exit corridor by 0.098 mm (3.9 mil), requiring
 an offset of at least 24.3°. Neighbouring lands are 0.575 mm apart.
 The same pattern also validates as a staggered ring. The default 2.5 mil
 microvia annular ring meets the warning threshold exactly.
-
-The current generator initializes the 21 mil SMD tuning diameter on
-`In1.Cu`. For the default front mount this is the layer one step toward the
-mount. Back-mounted SMD sources need the corresponding layer settings
-reviewed before saving.
 
 ## Artifact boundary
 

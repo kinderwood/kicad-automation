@@ -64,6 +64,18 @@ fabrication notes identify intentional inner copper at RF launches.
 A tuning request must meet or exceed the existing land. Equal diameters
 and `null` omit the overlay and retain the base geometry.
 
+### Starting signal geometry
+
+Set the mount and exit pad diameters independently. Start with no added
+copper on the opposite outer land of a through-hole pin. The footprint
+supplies its minimum manufacturable land there. On unconnected inner layers
+a through-hole pin starts with the bare barrel. A microvia stack keeps its
+required via lands. A designer can specify a uniform tuning diameter for
+the other inner layers within the signal span or customize individual layers.
+
+Set the mount antipad separately. Inner layers that require an antipad start
+with the exit antipad diameter. All these settings are editable.
+
 ### Ground via ring
 
 Ground vias use ordinary via padstacks, normally shared with the parent
@@ -185,4 +197,4 @@ These behaviors were verified on a six-layer board with KiCad 10.0.8.
 | Ground via land sizes come from the via padstack on every layer. | The Designer still accepts separate per-layer enlargements through `tuned_ground_copper`. |
 | Pin mapping defaults to 1 and 2, with overrides in **Pinout**. The same footprint supports front and back mounting. | The Designer prompts for both roles and side on every selection and requires a back-authored footprint for back mounting. |
 | The Designer saves physical layer numbers. Workflow resolves them on the selected board. | The Designer saves KiCad layer names and Workflow compares the exit by name. |
-| The default 21 mil SMD tuning diameter belongs one layer from the exit toward the mount. | The generator sets it on `In1.Cu` for both mounting sides. |
+| Starting pad and antipad sizes follow the layer roles above. | The generator presets a 21 mil SMD signal land on physical L2 and initializes SMD antipads from the top for both mounting sides. |
