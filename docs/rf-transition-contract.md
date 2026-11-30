@@ -45,21 +45,24 @@ without silently changing values.
 
 ### Signal and tuning copper
 
-The through-hole pin's barrel carries the signal through the board. The
-transition adds a continuous stack of one-layer microvias at the origin
-for an SMD pin, from the mount layer to the exit layer.
+For an SMT signal pin, the footprint provides the minimum mount-side pad
+for manufacture and soldering. The transition can enlarge that pad. It adds
+a microvia between each adjacent pair of layers from the mount to the exit,
+with a signal land on every layer in that span. Signal tuning copper is
+limited to that span, including both ends.
 
-Signal tuning uses circular native copper on the signal net. It can enlarge
-a footprint land or via land, or add a tuning disc on a layer without a
-connected land. A disc around a bare barrel must exceed the hole diameter.
+For a through-hole signal pin, the barrel carries the signal through the
+board. The transition can enlarge a land or add a circular signal-net disc
+on a layer without a connected land. A disc around a bare barrel must exceed
+the hole diameter.
 For through-hole generation, the model uses the base land on the outer layers
 and the exit layer, and the bare barrel on the remaining layers. The
 fabrication notes identify intentional inner copper at RF launches.
 
 A tuning request must meet or exceed the existing land. Equal diameters
 and `null` omit the overlay and retain the base geometry. Ground overlays
-enlarge existing ground via lands on selected layers. For the unresolved
-SMD tuning extent and ground overlay scope, see [Open questions](#open-questions).
+enlarge existing ground via lands on selected layers. For the open question
+about ground overlays below the ground disc, see [Open questions](#open-questions).
 
 ### Ground via ring
 
@@ -173,7 +176,6 @@ These behaviors were verified on a six-layer board with KiCad 10.0.8.
 
 | Agreed requirement | Current behavior |
 |---|---|
-| The shared overlay rule permits circular signal tuning on any layer, including a layer without a signal connection. | The generator blocks SMD signal tuning beyond its exit layer, consistent with the current antipad and ground-disc geometry. The intended SMD extent still needs clarification. |
 | An SMD transition adds only through ground vias below the ground disc, with no special treatment on those layers. | The generator accepts tuned ground overlays there when the ring uses through vias. |
 | Pin 1, pin 2 and front mounting are the default path, with overrides in **Pinout**. | The wx Designer asks for the roles and side every time a source is selected, prefilled with those defaults. |
 | The default 21 mil SMD tuning diameter belongs one layer from the exit toward the mount. | The generator sets it on `In1.Cu` for both mounting sides. |
