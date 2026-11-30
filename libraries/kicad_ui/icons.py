@@ -21,6 +21,7 @@ _ARCHIVES = (
 _STOCK = {
     'left': wx.ART_GO_BACK, 'right': wx.ART_GO_FORWARD, 'save': wx.ART_FILE_SAVE,
     'trash': wx.ART_DELETE, 'undo': wx.ART_UNDO, 'info': wx.ART_INFORMATION,
+    'new_generic': wx.ART_NEW, 'directory_open': wx.ART_FOLDER_OPEN, 'duplicate': wx.ART_COPY,
     'reload': getattr(wx, 'ART_REFRESH', wx.ART_REDO),
 }
 # Icons that are a word in KiCad too; without the archive the word is drawn.

@@ -80,6 +80,7 @@ for appdir in "$@"; do
         KICAD_WIZARD_DIR="$appdir/share/kicad/scripting/plugins" \
             "$appdir/AppRun" python3.11 -m unittest -v \
             tests.test_connector_interposer_ui.NativeDialogTests \
-            tests.test_gppo_rf_transition.RFNativeTests.test_native_dialog_validation_and_stale_publication_gate
+            tests.test_gppo_rf_transition.RFNativeTests.test_native_recipe_editor_preview_and_validation \
+            tests.test_gppo_rf_transition.RFNativeTests.test_native_library_selection_folder_and_publication
     done
 done

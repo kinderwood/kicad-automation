@@ -735,7 +735,7 @@ def list_library(directory):
     """One row per transition file in a library directory, for a listing UI.
 
     The directory itself is the catalog. Each row has ``name``, ``connector``
-    (the footprint's part id), ``pin_type`` (``through-hole`` or ``SMD``),
+    (the footprint's part id), ``pin_type`` (``through-hole`` or ``SMD``), ``side`` (front or back),
     ``copper_layer_count``, ``exit_layer``, ``last_modified`` (the file's
     modification time, seconds since the epoch), ``path`` and ``error``. A
     file that cannot be loaded keeps its file name as ``name``, has ``None``
@@ -743,8 +743,12 @@ def list_library(directory):
     """
     rows = []
     root = Path(directory)
-    for path in sorted(root.glob("*" + FILE_SUFFIX)) if root.is_dir() else []:
-        row = {"name": path.name[:-len(FILE_SUFFIX)], "connector": None, "pin_type": None,
+    try:
+        paths = [path for path in root.iterdir() if path.name.endswith(FILE_SUFFIX)]
+    except FileNotFoundError:
+        return rows
+    for path in paths:
+        row = {"name": path.name[:-len(FILE_SUFFIX)], "connector": None, "pin_type": None, "side": None,
                "copper_layer_count": None, "exit_layer": None, "last_modified": None,
                "path": str(path), "error": None}
         try:
@@ -755,12 +759,13 @@ def list_library(directory):
             compatibility = artifact["compatibility"]
             row.update(connector=compatibility["part_id"],
                        pin_type="through-hole" if compatibility["mount"] == "PTH" else "SMD",
+                       side=compatibility["side"],
                        copper_layer_count=compatibility["copper_layer_count"],
                        exit_layer=artifact["payload"]["layer_roles"]["signal"])
         except (OSError, RFError) as error:
             row["error"] = str(error)
         rows.append(row)
-    return sorted(rows, key=lambda row: row["name"].casefold())
+    return sorted(rows, key=lambda row: (row["name"].casefold(), row["name"]))
 
 
 def capability_report(version):
