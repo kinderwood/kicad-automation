@@ -30,7 +30,8 @@ Status. Give the name the strongest emphasis and the state the next strongest.
    filters. On the Library folder tab, show the full current path beside the
    folder picker. Let long paths wrap. Initially use RF Transitions in the
    user’s Documents folder and remember any folder they choose.
-   Highlight the selected row and bold the open file’s name. Open and Duplicate
+   Highlight the selected row. Bold every cell in the open transition’s row,
+   including when that row is also selected. Open and Duplicate
    act on the selected saved row. Disable both when selection is empty, including
    after filtering out the selection.
    New remains available. Open the selection explicitly or by double-click. Browsing
