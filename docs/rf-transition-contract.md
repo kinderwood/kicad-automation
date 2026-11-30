@@ -35,7 +35,8 @@ A single front-authored connector footprint serves either mounting side. Flip
 the placed footprint for back mounting. Author the transition for the chosen
 side and physical exit layer. Number copper layers from 1 at the top to N at
 the bottom for either mounting side. The Designer saves every layer reference
-as a physical number.
+as a physical number. A transition supports any integer copper layer count
+from 3 through 30 inclusive. For N layers the exit is L2 through L(N−1).
 
 ## Transition geometry and checks
 

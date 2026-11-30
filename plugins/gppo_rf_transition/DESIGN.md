@@ -20,10 +20,13 @@ Status. Give the name the strongest emphasis and the state the next strongest.
    KiCad toolbar icons at the main toolbar size. Set the column filters in a
    distinct band immediately below their headings. Keep the default library path and
    folder picker on a separate tab. Highlight the selected row and bold the
-   open file’s name. Open the selection explicitly or by double-click. Browsing
+   open file’s name. Open and Duplicate act on the selected saved row. Disable
+   both when selection is empty, including after filtering out the selection.
+   New remains available. Open the selection explicitly or by double-click. Browsing
    and filtering preserve the open transition and its edits.
    **New** takes a name and opens defaults in memory. The row appears after
-   the first successful save. **Duplicate** copies the selected saved file to
+   the first successful save. The New and Duplicate dialogs ask only for the
+   name. **Duplicate** copies the selected saved file to
    a new name immediately, adds its row and opens the copy after the write
    succeeds. Keep the current edits safe when switching files.
 2. **Connector.** Locate the specified footprint and select Front or Back.
@@ -32,11 +35,14 @@ Status. Give the name the strongest emphasis and the state the next strongest.
    mapping and flag it in the checklist. Navigate when the user clicks the
    finding. Footprint sizing is the responsibility of the footprint author.
    Check the entered transition against its source geometry on Transition.
-3. **Layers.** Offer 4 through 32 copper layers in even increments and exits
-   L2 through L(N−1). Update the orientation drawing when the count, exit or
+3. **Layers.** Use an integer spinbox for PCB copper layers, stepping by one within
+   the contract range. List only valid physical exits in the Signal exit layer
+   dropdown. Preserve a still-valid exit after a count change. If it falls
+   outside the new board, show a required choice and flag Layers until the
+   user selects an exit. Update **Layer cross-section** when the count, exit or
    mount changes. Keep L1 at the top and LN at the bottom. Draw the connector
    on its mount face and the signal path to a labeled exit trace. Group
-   intervening layers by count. Show the ground disc when applicable.
+   intervening layers by count and omit empty groups. Show the ground disc when applicable.
 4. **Transition.** Organize the geometry controls in tabs. Show fit-to-view
    plan and cross-section previews here. The plan view displays one opaque
    layer at a time. Offer optional dimensions for via hole and pad, antipad,
@@ -53,6 +59,13 @@ content. On a write failure, show the destination and reason, keep the edits
 and allow retry or a folder change. Update the saved state only after success.
 
 ### Current implementation
+
+The RF generator and Workflow artifact reader still enforce the older
+even-count range. Update both and exercise a three-layer board (only L2
+exits), an odd intermediate count, both exits on a 30-layer board, and
+rejection of 2 and 31. Exercise board-layer mapping with a matching board
+and rejection on a count mismatch. Verify native odd-count board support
+before promising placement on an odd-layer KiCad board.
 
 The wx dialog exposes the recipe parameters as JSON beside a layer-filtered
 plan preview. Connector selection and mounting side remain visible. The
