@@ -16,6 +16,14 @@ The blue About box is useful on a single sheet when there is guidance to give or
 - Follow KiCad’s native controls, icons and interaction conventions. Use theme-aware colours with consistent meanings in light and dark. Keep each input’s unit beside its value and accept a typed unit suffix. Preserve precision when switching readout units.
 - Use the designer’s terms. State the condition and action briefly. Keep diagnostic records in Messages.
 
+## Size the stepped shell and browsing tables
+
+Start full-shell plugins at 1280 × 800, capped at 95% of the display work area's width and 92% of its height. Keep the toolbar and step list in place as the content pane resizes.
+
+Measure each browsing column from its heading, filter and values in the system font. Bound widths by column purpose. Extra window width can remain beside a compact table. Keep headings, filters and cells aligned during resizing and horizontal scrolling. Show clipped values on hover.
+
+Use native single-line row heights. Initially fit the results up to 12 rows or about a third of the display work area's height, whichever is smaller. Reserve one row when empty. In shorter windows, scroll the results beneath the headings and filters. Carry alternating shading, cell borders and the selection highlight consistently across each row.
+
 ## Guide the user to a fix
 
 In the stepped shell, each step has one status icon. Its blue box holds a short description and one checklist line per concern. Green check means complete, red X means invalid or required now, yellow exclamation means outstanding for the final result while work can continue, and grey dash means optional.

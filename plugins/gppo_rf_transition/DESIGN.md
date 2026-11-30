@@ -18,8 +18,10 @@ Status. Give the name the strongest emphasis and the state the next strongest.
    side, copper layer count, physical exit layer and last saved (file modification
    time). Group New, Open and Duplicate above the table using the installed
    KiCad toolbar icons at the main toolbar size. Set the column filters in a
-   distinct band immediately below their headings. Keep the default library path and
-   folder picker on a separate tab. Highlight the selected row and bold the
+   distinct band immediately below their headings. Search Connector by partial
+   part ID. Filter Side by All sides (default), Front or Back. Combine active
+   filters. On the Library folder tab, show the full current folder path beside
+   the folder picker. Let long paths wrap within the available space. Highlight the selected row and bold the
    open file’s name. Open and Duplicate act on the selected saved row. Disable
    both when selection is empty, including after filtering out the selection.
    New remains available. Open the selection explicitly or by double-click. Browsing
@@ -53,20 +55,8 @@ Status. Give the name the strongest emphasis and the state the next strongest.
    pad. Flat and realistic cross-section rendering are preferred view options
    if both can be supported.
 
-**Library and Connector table sizing.** Follow the Workflow shell’s 1280 × 800
-starting size, capped at 95% of the display work area’s width and 92% of its
-height. Keep the toolbar and step list in place as the content pane resizes.
-Measure column widths from their headings, filter controls and values in the
-current system font. Apply per-column bounds and show clipped values on hover.
-Keep headers, filters and cells on the same column boundaries, including
-during horizontal scrolling. Extra window width can remain beside the table.
-
-Use native single-line row heights. For these two lists, use the Workflow
-gang list’s initial height rule. Fit the results up to 12 rows or about a third
-of the display height, whichever is smaller. Reserve room for one row when
-empty. A shorter window shows fewer rows and scrolls the results. Keep the
-headings and filters visible. Alternate row fills across the full width with
-consistent cell borders. The system selection highlight covers the whole row.
+Transitions Library and Connector both use the
+[family sizing rules for browsing tables](../../docs/plugin-ui.md#size-the-stepped-shell-and-browsing-tables).
 
 **Save** is a window toolbar action. Show **New · unsaved**, **Saved** or
 **Modified** beneath the active name. Enable Save for new or changed content
