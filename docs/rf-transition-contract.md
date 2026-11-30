@@ -157,7 +157,9 @@ transition checks. A source-only annular ring is outside this check.
 
 - Match the approved connector footprint's part ID and hash, the copper
   layer count, the mount side and the exit layer. Stackup compatibility
-  uses the copper layer count. Resolve each physical layer number against
+  requires an exact count. Accept odd counts when reading a transition. At
+  placement, report a mismatch if the board has a different count, even by
+  one layer. Resolve each physical layer number against
   the board’s top-to-bottom copper order. Compare the resolved exit with the
   worksheet’s mapped board layer. Workflow can group requirements by netclass while
   reusing the same transition across those groups.

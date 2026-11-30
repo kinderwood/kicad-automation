@@ -53,6 +53,21 @@ Status. Give the name the strongest emphasis and the state the next strongest.
    pad. Flat and realistic cross-section rendering are preferred view options
    if both can be supported.
 
+**Library and Connector table sizing.** Follow the Workflow shell’s 1280 × 800
+starting size, capped at 95% of the display work area’s width and 92% of its
+height. Keep the toolbar and step list in place as the content pane resizes.
+Measure column widths from their headings, filter controls and values in the
+current system font. Apply per-column bounds and show clipped values on hover.
+Keep headers, filters and cells on the same column boundaries, including
+during horizontal scrolling. Extra window width can remain beside the table.
+
+Use native single-line row heights. For these two lists, use the Workflow
+gang list’s initial height rule. Fit the results up to 12 rows or about a third
+of the display height, whichever is smaller. Reserve room for one row when
+empty. A shorter window shows fewer rows and scrolls the results. Keep the
+headings and filters visible. Alternate row fills across the full width with
+consistent cell borders. The system selection highlight covers the whole row.
+
 **Save** is a window toolbar action. Show **New · unsaved**, **Saved** or
 **Modified** beneath the active name. Enable Save for new or changed content
 that passes blocking checks. Warnings allow saving. Mark all blocking steps
