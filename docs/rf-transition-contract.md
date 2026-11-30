@@ -33,7 +33,9 @@ defines authoring behavior and the saved artifact format.
 
 A single front-authored connector footprint serves either mounting side. Flip
 the placed footprint for back mounting. Author the transition for the chosen
-side and exit layer using literal copper layers.
+side and physical exit layer. Number copper layers from 1 at the top to N at
+the bottom for either mounting side. The Designer saves every layer reference
+as a physical number.
 
 ## Transition geometry and checks
 
@@ -140,8 +142,9 @@ hole on its layer, including inner signal discs around the bare barrel.
 
 - Match the approved connector footprint's part ID and hash, the copper
   layer count, the mount side and the exit layer. Stackup compatibility
-  uses the copper layer count. Recipes and payloads use the literal KiCad
-  names for that count. Workflow can group requirements by netclass while
+  uses the copper layer count. Resolve each physical layer number against
+  the board’s top-to-bottom copper order. Compare the resolved exit with the
+  worksheet’s mapped board layer. Workflow can group requirements by netclass while
   reusing the same transition across those groups.
 - Apply one position and clock to the footprint and transition together.
   Create each saved via, copper disc, antipad, corridor area and exit trace
@@ -181,4 +184,5 @@ These behaviors were verified on a six-layer board with KiCad 10.0.8.
 |---|---|
 | Ground via land sizes come from the via padstack on every layer. | The Designer still accepts separate per-layer enlargements through `tuned_ground_copper`. |
 | Pin mapping defaults to 1 and 2, with overrides in **Pinout**. The same footprint supports front and back mounting. | The Designer prompts for both roles and side on every selection and requires a back-authored footprint for back mounting. |
+| The Designer saves physical layer numbers. Workflow resolves them on the selected board. | The Designer saves KiCad layer names and Workflow compares the exit by name. |
 | The default 21 mil SMD tuning diameter belongs one layer from the exit toward the mount. | The generator sets it on `In1.Cu` for both mounting sides. |
