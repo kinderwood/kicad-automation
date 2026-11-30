@@ -41,10 +41,13 @@ Status. Give the name the strongest emphasis and the state the next strongest.
    outside the new board, show a required choice and flag Layers until the
    user selects an exit. Update **Layer cross-section** when the count, exit or
    mount changes. Keep L1 at the top and LN at the bottom. Draw the connector
-   on its mount face and the signal path to a labeled exit trace. Group
-   intervening layers by count and omit empty groups. Show the ground disc when applicable.
+   on its mount face. For every pin type, draw a single schematic via tube
+   ending at the selected exit, with a labeled trace leaving it. Group
+   intervening layers by count and omit empty groups.
 4. **Transition.** Organize the geometry controls in tabs. Show fit-to-view
-   plan and cross-section previews here. The plan view displays one opaque
+   plan and cross-section previews here. The cross-section shows the actual
+   via construction, including a PTH stub or a stacked microvia chain and
+   its opposing ground disc as applicable. The plan view displays one opaque
    layer at a time. Offer optional dimensions for via hole and pad, antipad,
    signal width, ground gap, channel width, ring diameter, via diameter and
    pad. Flat and realistic cross-section rendering are preferred view options
