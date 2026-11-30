@@ -351,7 +351,10 @@ class FilteredTable(wx.Panel):
         self.results.SetMinSize((sum(self._widths) + max(0, scrollbar), rows * height + 2))
         self.SetMinClientSize(self.GetSizer().CalcMin())
         self.Layout()
-        self.GetParent().Layout()
+        viewport = self.GetParent()
+        viewport.Layout()
+        if isinstance(viewport, wx.ScrolledWindow) and viewport.GetSizer():
+            viewport.FitInside()
 
     def _selection_event(self, event):
         if not self._updating:
