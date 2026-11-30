@@ -2,7 +2,7 @@
 
 The GPPO RF Transition Designer is an independent KiCad ActionPlugin for
 librarians to author reusable transition geometry from approved connector
-footprints. Version **0.5.0** is a testing build. Supported KiCad versions run
+footprints. Version **0.6.0** is a testing build. Supported KiCad versions run
 from **10.0.0 through 10.0.8**, with automated validation at both endpoints.
 
 Install its independent PCM package or copy this directory into KiCad's
@@ -14,15 +14,13 @@ plugin.
 ## Author a transition
 
 1. Choose **Select approved GPPO…** and open a librarian-approved
-   `.kicad_mod`. The pad roles dialog offers `1;2;front` for signal pad,
-   ground pad and mounting side. Change those values for a source with
-   different pad numbers or for a source drawn on the back. One source
-   selection can be used with any eligible copper layer count.
-2. Edit the recipe JSON. The first source selection fills in defaults for
-   the part. Subsequent selections preserve the current recipe settings
-   and replace the part. Selecting a through-hole replacement also sets
-   `signal_via` to `null` and fills in missing antipad layers using the
-   largest current antipad diameter.
+   front-authored `.kicad_mod`. Choose **Front** or **Back** in **Mounting
+   side** for the same source. **Pinout** starts with pad 1 for signal and
+   pad 2 for ground. If the source uses other identifiers, click the
+   finding in the blue connector box to edit the relevant setting.
+2. Edit the parameter JSON on **Recipe**. The first valid source selection
+   supplies its starting via settings and ring radius. Subsequent source
+   and side changes preserve the entered parameters for review.
 3. Enter a **Name** and choose **Validate / Preview**. Select a layer to
    inspect the saved geometry on it. The arrow shows the default clock's
    exit direction. Resolve any blocking finding before saving. Warnings
@@ -36,9 +34,10 @@ plugin.
 
 Use **Open transition…** to check integrity, regenerate the saved payload
 and reopen the recipe. Save under the same name to update it or under a new
-name to make a duplicate. Use the file's modification time for its last-saved
-time. Library files and source footprints are distinct inputs to placement,
-which the Connector to Interposer Workflow performs separately.
+name to make a duplicate. To edit a reopened transition's pin mapping,
+select its source footprint so the Designer can recheck the mapping. The
+file's modification time is its last-saved time. The Connector to Interposer
+Workflow places the source footprint and the saved transition.
 
 ## Recipe settings
 
@@ -48,17 +47,22 @@ the origin, with the exit along +X. `clock_deg` sets the default instance pose.
 
 | Setting | What to enter |
 |---|---|
-| `stackup` | Literal KiCad copper layers in top-to-bottom order, such as `["F.Cu", "In1.Cu", "In2.Cu", "B.Cu"]` |
-| `signal_layer` | An inner copper layer for the exit trace |
+| `copper_layer_count` | The board's total copper layer count |
+| `signal_layer` | The physical inner copper layer number for the exit trace, numbered from 1 at the top to N at the bottom for either mounting side |
 | `signal_via` | `{diameter, drill}` for the adjacent-layer SMD microvia stack, or `null` for a through-hole pin |
 | `ground_via` | `{via_type, diameter, drill, construction}`. Use `through` with `null` construction or `microvia` with `stacked` or `staggered` |
 | `ground_ring` | `{radius, start_deg, end_deg, count}`. The radius also sets the exit trace length |
-| `tuned_signal_copper` | Diameter or `null` on every copper layer. Use `null` to omit added copper while retaining the base lands |
-| `tuned_ground_copper` | Optional enlarged diameter on layers with ground via lands |
-| `antipads` | Diameter on every copper layer for through-hole, or from the mount through the exit layer for SMD |
+| `signal_pads` | Independent `mount` and `exit` diameters, optional uniform `inner` diameter for the other inner layers in the signal span and a list of `overrides` |
+| `antipads` | Independent `mount` and `exit` diameters and a list of `overrides`. Every other required layer uses the exit diameter by default |
 | `trace_width` | Exit trace width |
 | `ground_pour_gap` | Required gap to the ground flood |
 | `clock_deg` | Default clock angle |
+
+Each override is an object with a physical `layer` number and a `diameter`.
+Use a `null` signal pad diameter to retain the source pad, via land or bare
+barrel on that layer. The opposite outer PTH land accepts a physical-layer
+override and starts with its source diameter. PTH antipads cover the whole
+board. SMD antipads cover the mounting side through the exit layer.
 
 For example, a ground arc from 310° to 50° with five vias uses 310°, 335°,
 0°, 25° and 50°. Use a sweep of ±360° for a full ring.

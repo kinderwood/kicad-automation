@@ -77,8 +77,8 @@ class BackendTests(unittest.TestCase):
         self.project_id = str(uuid.uuid4())
         self.desired = {"project_id": self.project_id,
                         "instances": {"J101-1": {"gang": "J101", "kind": "connector", "footprint": self.selection,
-                         "pose": [20, 20, 0], "pads": {"1": "CLOCK", "2": "GND"}, "netclass": "RF", "signal_layer": "In2.Cu",
-                         "rf": {"artifact": artifact_fixture(self.selection["sha256"]), "nets": {"signal": "CLOCK", "ground": "GND"}, "clock": 90}}}}
+                         "pose": [20, 20, 90], "pads": {"1": "CLOCK", "2": "GND"}, "netclass": "RF", "signal_layer": "In2.Cu",
+                         "rf": {"artifact": artifact_fixture(self.selection["sha256"]), "nets": {"signal": "CLOCK", "ground": "GND"}}}}}
 
     def apply_first(self):
         preview = self.backend.preview(self.board_path, self.desired)
@@ -425,6 +425,9 @@ class BackendTests(unittest.TestCase):
                 del instance["rf"]
             else:
                 instance["footprint"]["library_id"] = "Approved:OtherAlias"
+                artifact = instance["rf"]["artifact"]
+                artifact["compatibility"]["part_id"] = "Approved:OtherAlias"
+                rehash(artifact)
             preview = self.backend.preview(output, desired)
             self.assertTrue(any(c["kind"] == "routed-net-change" for c in preview["conflicts"]), mode)
 
@@ -708,7 +711,7 @@ class BackendTests(unittest.TestCase):
         next(g for g in board.Groups() if uuid_of(g) == group_id).AddItem(line)
         p.SaveBoard(third["board_path"], board)
         changed = copy.deepcopy(desired)
-        changed["instances"]["J101-1"]["rf"]["clock"] = 180
+        changed["instances"]["J101-1"]["pose"][2] = 180
         fourth = self.backend.apply(self.backend.preview(third["board_path"], changed), self.root/"foreign-kept")
         self.assertIn(foreign, board_state(p.LoadBoard(fourth["board_path"]), p))
 
@@ -791,7 +794,6 @@ class BackendTests(unittest.TestCase):
             desired = copy.deepcopy(self.desired)
             spec = desired["instances"]["J101-1"]
             artifact = spec["rf"]["artifact"]
-            artifact["payload"]["layer_roles"] = {"mount": "F.Cu", "signal": "In2.Cu"}
             spec["signal_layer"] = "In2.Cu"
             spec["netclass"] = "RF"
             if mode == "layer":
@@ -839,8 +841,6 @@ class BackendTests(unittest.TestCase):
         self.assertEqual("NOOP", self.backend.preview(second["board_path"], desired)["status"])
 
     def test_rf_stackup_identity_is_the_copper_layer_count(self):
-        # A four-layer transition names only layers a six-layer board also
-        # has, yet it is a different stackup and is rejected.
         board = p.LoadBoard(str(self.board_path))
         board.SetCopperLayerCount(6)
         p.SaveBoard(str(self.board_path), board)
@@ -958,10 +958,10 @@ class BackendTests(unittest.TestCase):
         via = artifact["payload"]["objects"][0]
         artifact["payload"]["objects"] = [x for x in artifact["payload"]["objects"]
                                           if x["id"] in ("exit-trace", "ground-disc")]
-        layers = ["F.Cu", "In1.Cu", "In2.Cu", "In3.Cu", "In4.Cu", "B.Cu"]
+        layers = list(range(1, 7))
         artifact["compatibility"]["copper_layer_count"] = len(layers)
         # The ground disc sits directly below the In2.Cu exit layer.
-        artifact["payload"]["objects"][0]["layer"] = "In3.Cu"
+        artifact["payload"]["objects"][0]["layer"] = 4
         for i in range(2):
             obj = dict(via, id="stack-"+str(i), layers=layers[i:i+2])
             artifact["payload"]["objects"].append(obj)
@@ -975,22 +975,53 @@ class BackendTests(unittest.TestCase):
         self.assertEqual(7, len(vias))
         self.assertTrue(all(v.HasValidLayerPair(6) for v in vias))
 
-    def test_native_copper_arc_polygon_and_circular_rule_area(self):
+    def test_back_rf_places_saved_geometry_on_renamed_copper_layers(self):
+        board = p.LoadBoard(str(self.board_path))
+        board.SetLayerName(p.In1_Cu, "RF exit")
+        board.SetLayerName(p.In2_Cu, "Inner plane")
+        p.SaveBoard(str(self.board_path), board)
         desired = copy.deepcopy(self.desired)
-        artifact = desired["instances"]["J101-1"]["rf"]["artifact"]
-        artifact["payload"]["objects"] += [
-            {"id": "signal-arc", "type": "copper", "shape": "arc", "net": "signal", "layer": "F.Cu",
-             "start": [0,0], "mid": [.70710678,.29289322], "end": [1,1], "width": .25},
-            {"id": "signal-polygon", "type": "copper", "shape": "polygon", "net": "signal", "layer": "F.Cu",
-             "points": [[-.3,-.3],[.3,-.3],[.3,.3],[-.3,.3]]},
-            {"id": "circle-keepout", "type": "keepout", "shape": "circle", "net": "ground", "layers": ["B.Cu"],
-             "at": [0,0], "diameter": 1.2, "prohibit": ["copperpour"]}]
+        spec = desired["instances"]["J101-1"]
+        spec.update(side="B", signal_layer="RF exit")
+        artifact = spec["rf"]["artifact"]
+        artifact["compatibility"]["side"] = "back"
+        artifact["payload"]["layer_roles"] = {"mount": 4, "signal": 2}
+        for item in artifact["payload"]["objects"]:
+            if "layers" in item:
+                item["layers"] = sorted(5 - layer for layer in item["layers"])
+            else:
+                item["layer"] = 5 - item["layer"]
+        artifact["payload"]["objects"].append({
+            "id": "offset-via", "type": "via", "net": "ground", "at": [.5, 2],
+            "diameter": .6, "drill": .3, "via_type": "through", "layers": [1, 4],
+            "fill": "copper",
+        })
         rehash(artifact)
-        result = self.backend.apply(self.backend.preview(self.board_path, desired), self.root/"curves")
+        preview = self.backend.preview(self.board_path, desired)
+        result = self.backend.apply(preview, self.root / "back-transition")
         board = p.LoadBoard(result["board_path"])
-        shapes = list(board.GetDrawings())
-        self.assertTrue(any(x.GetShape() == p.SHAPE_T_ARC and x.GetNetname() == "CLOCK" for x in shapes))
-        self.assertTrue(any(x.GetShape() == p.SHAPE_T_POLY and x.GetNetname() == "CLOCK" for x in shapes))
+        native = board_items(board)
+        entry = result["registry"]["instances"]["J101-1"]
+        footprint = native[entry["base"]]
+        by_id = {key: native[uid] for key, uid in entry["objects"].items()}
+        self.assertTrue(footprint.IsFlipped())
+        self.assertEqual(footprint.GetOrientationDegrees(), 90)
+        self.assertTrue(all(pad.IsOnLayer(p.B_Cu) for pad in footprint.Pads()))
+        self.assertEqual(by_id["ground-disc"].GetLayer(), p.F_Cu)
+        self.assertEqual(by_id["signal-land"].GetLayer(), p.B_Cu)
+        self.assertEqual(by_id["exit-trace"].GetLayer(), p.In1_Cu)
+        self.assertEqual(by_id["exit-trace"].GetEnd(), p.VECTOR2I(20000000, 18000000))
+        self.assertEqual(by_id["offset-via"].GetPosition(), p.VECTOR2I(18000000, 19500000))
+        self.assertEqual((by_id["signal-via"].TopLayer(), by_id["signal-via"].BottomLayer()),
+                         (p.In2_Cu, p.B_Cu))
+        rule = by_id["exclusion"]
+        self.assertTrue(rule.GetLayerSet().Contains(p.In1_Cu))
+        polygon = rule.Outline().COutline(0)
+        self.assertEqual([(polygon.CPoint(i).x, polygon.CPoint(i).y)
+                          for i in range(polygon.PointCount())],
+                         [(20200000, 20000000), (20200000, 18000000),
+                          (19800000, 18000000), (19800000, 20000000)])
+        self.assertTrue(all(item.IsLocked() for item in by_id.values()))
 
 
 if __name__ == "__main__":

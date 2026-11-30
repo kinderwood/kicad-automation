@@ -44,10 +44,8 @@ def wide_ring(recipe):
     """
     params = recipe["parameters"]
     params["trace_width"], params["ground_pour_gap"] = 0.25, 0.2
-    params["antipads"] = {layer: 1.1 for layer in params["antipads"]}
-    params["tuned_signal_copper"] = {
-        layer: None if value is None else {"In1.Cu": 0.55, "In2.Cu": 0.65}[layer]
-        for layer, value in params["tuned_signal_copper"].items()}
+    params["antipads"].update(mount=1.1, exit=1.1)
+    params["signal_pads"].update(exit=0.65, inner=0.55 if params["signal_via"] else None)
     if params["signal_via"] is not None:
         params["signal_via"] = {"diameter": 0.45, "drill": 0.2}
     params["ground_via"] = {"via_type": "through", "diameter": 0.6, "drill": 0.3,
@@ -56,22 +54,13 @@ def wide_ring(recipe):
     return recipe
 
 
-def layer_names(count):
-    return ["F.Cu", *[f"In{i}.Cu" for i in range(1, count - 1)], "B.Cu"]
-
-
 def resize(recipe, count, signal_layer):
     """Give a recipe another copper layer count, with no tuned copper."""
-    layers = layer_names(count)
     params = recipe["parameters"]
-    part = recipe["dependencies"]["base_part"]
-    params["stackup"] = layers
-    params["signal_layer"] = signal_layer
-    params["tuned_signal_copper"] = {layer: None for layer in layers}
-    order = layers if part["side"] == "front" else layers[::-1]
-    covered = layers if part["mount"] == "PTH" else order[:order.index(signal_layer) + 1]
-    params["antipads"] = {layer: 1.1 for layer in covered}
-    return layers
+    params.update(copper_layer_count=count, signal_layer=signal_layer)
+    params["signal_pads"] = {"mount": None, "exit": None, "inner": None, "overrides": []}
+    params["antipads"] = {"mount": 1.1, "exit": 1.1, "overrides": []}
+    return list(range(1, count + 1))
 
 
 def rehash(artifact):
@@ -116,10 +105,10 @@ class RFRecipeTests(unittest.TestCase):
         self.assertEqual(rf.canonical(a), rf.canonical(b))
         self.assertEqual(len(objects(a["payload"], type="via", net="ground")), 9)
         self.assertEqual({o["type"] for o in a["payload"]["objects"]}, {"via", "copper", "keepout", "track"})
-        self.assertEqual(a["payload"]["layer_roles"], {"mount": "F.Cu", "signal": "In2.Cu"})
+        self.assertEqual(a["payload"]["layer_roles"], {"mount": 1, "signal": 3})
         self.assertEqual(a["hashes"]["payload"], hashlib.sha256(rf.canonical(a["payload"])).hexdigest())
         self.assertEqual((a["schema"], a["payload_schema"], a["recipe"]["schema"]),
-                         ("gppo.artifact/3.0", "gppo.rf/2.0", "gppo.rf-recipe/4.0"))
+                         ("gppo.artifact/3.0", "gppo.rf/3.0", "gppo.rf-recipe/5.0"))
         self.assertEqual(a["required_capabilities"],
                          ["adjacent-microvia-stacks", "filled-vias", "layer-rule-areas",
                           "native-tracks", "native-vias", "net-copper-shapes"])
@@ -148,8 +137,8 @@ class RFRecipeTests(unittest.TestCase):
         recipe["parameters"]["ground_via"]["via_type"] = "blind_buried"
         with self.assertRaisesRegex(rf.RFError, "through or microvia"):
             rf.generate_payload(recipe)
-        layers = layer_names(4)
-        via = {"layers": ["F.Cu", "In2.Cu"], "diameter": 0.45, "drill": 0.2, "fill": "copper"}
+        layers = [1, 2, 3, 4]
+        via = {"layers": [1, 3], "diameter": 0.45, "drill": 0.2, "fill": "copper"}
         for via_type, message in (("blind_buried", "only through and one-layer microvia"),
                                   ("microvia", "adjacent"), ("through", "entire board")):
             with self.subTest(via_type=via_type), self.assertRaisesRegex(rf.RFError, message):
@@ -174,12 +163,12 @@ class RFRecipeTests(unittest.TestCase):
             recipe["parameters"]["ground_ring"]["radius"] = 2.25
             payload = rf.generate_payload(recipe)
             self.assertEqual(objects(payload, type="track"), [
-                {"id": "exit-trace", "type": "track", "net": "signal", "layer": "In2.Cu",
+                {"id": "exit-trace", "type": "track", "net": "signal", "layer": 3,
                  "width": 0.25, "start": [0, 0], "end": [2.25, 0]}])
             self.assertEqual(payload["anchors"],
                              {"signal": [0, 0], "exit_direction_deg": 0, "handoff": [2.25, 0]})
             corridor = objects(payload, purpose="exit-corridor")[0]
-            self.assertEqual(corridor["layers"], ["In2.Cu"])
+            self.assertEqual(corridor["layers"], [3])
             # Half-width is trace_width / 2 + ground_pour_gap; it ends at the trace end.
             self.assertEqual(corridor["points"],
                              [[0, -0.325], [2.25, -0.325], [2.25, 0.325], [0, 0.325]])
@@ -201,66 +190,66 @@ class RFRecipeTests(unittest.TestCase):
 
     def test_smd_signal_stack_is_derived_from_mount_to_exit_at_any_depth(self):
         recipe = self.recipe()
-        layers = resize(recipe, 8, "In5.Cu")
+        layers = resize(recipe, 8, 6)
         payload = rf.generate_payload(recipe)
         signal = objects(payload, type="via", net="signal")
         self.assertEqual([via["layers"] for via in signal],
                          [[a, b] for a, b in zip(layers[:5], layers[1:6])])
         self.assertEqual({(via["via_type"], tuple(via["at"])) for via in signal}, {("microvia", (0, 0))})
-        recipe["parameters"]["signal_via"]["spans"] = [["F.Cu", "In1.Cu"]]
+        recipe["parameters"]["signal_via"]["spans"] = [[1, 2]]
         with self.assertRaisesRegex(rf.RFError, "unsupported fields"):
             rf.generate_payload(recipe)
 
     def test_back_mount_stack_runs_upward_from_the_back_layer(self):
         recipe = wide_ring(rf.default_recipe({**smd_part(), "side": "back"}))
-        resize(recipe, 6, "In3.Cu")
+        resize(recipe, 6, 4)
         recipe["parameters"]["ground_via"].update(via_type="microvia", construction="stacked")
         payload = rf.generate_payload(recipe)
-        self.assertEqual(payload["layer_roles"], {"mount": "B.Cu", "signal": "In3.Cu"})
+        self.assertEqual(payload["layer_roles"], {"mount": 6, "signal": 4})
         self.assertEqual([via["layers"] for via in objects(payload, type="via", net="signal")],
-                         [["In4.Cu", "B.Cu"], ["In3.Cu", "In4.Cu"]])
+                         [[5, 6], [4, 5]])
         self.assertEqual({o["layers"][0] for o in objects(payload, purpose="antipad")},
-                         {"B.Cu", "In4.Cu", "In3.Cu"})
+                         {6, 5, 4})
         # Directly below the exit, further from the back mount side.
-        self.assertEqual(objects(payload, purpose="ground-disc")[0]["layer"], "In2.Cu")
+        self.assertEqual(objects(payload, purpose="ground-disc")[0]["layer"], 3)
         # The ring runs from the mount layer to the ground disc layer.
         self.assertEqual({tuple(via["layers"]) for via in objects(payload, type="via", net="ground")},
-                         {("In4.Cu", "B.Cu"), ("In3.Cu", "In4.Cu"), ("In2.Cu", "In3.Cu")})
+                         {(5, 6), (4, 5), (3, 4)})
 
     def test_straight_l3_m6_escape_omits_crossed_l3_segments(self):
-        layers = ["F.Cu", "In1.Cu", "In2.Cu", "B.Cu"]
+        layers = [1, 2, 3, 4]
         # M5…M1 are crossed by the same +X corridor. Only L1–L2
         # segments remain; L2–L3 and L3–L4 must be explicitly absent.
         retained = [{"id": f"M{i}-L1-L2", "type": "via", "net": "ground",
                      "at": [i, 0], "diameter": 0.254, "drill": 0.127,
-                     "via_type": "microvia", "layers": ["F.Cu", "In1.Cu"], "fill": "copper"}
+                     "via_type": "microvia", "layers": [1, 2], "fill": "copper"}
                     for i in range(1, 6)]
-        rf.validate_ground_corridor(retained, layers, "In2.Cu", [0, 6, 0.5])
-        for span in [["In1.Cu", "In2.Cu"], ["In2.Cu", "B.Cu"]]:
+        rf.validate_ground_corridor(retained, layers, 3, [0, 6, 0.5])
+        for span in [[2, 3], [3, 4]]:
             forbidden = {**retained[0], "layers": span}
             with self.assertRaisesRegex(rf.RFError, "intrudes"):
-                rf.validate_ground_corridor(retained + [forbidden], layers, "In2.Cu", [0, 6, 0.5])
+                rf.validate_ground_corridor(retained + [forbidden], layers, 3, [0, 6, 0.5])
         overlay = {"id": "unexpected-L3-overlay", "type": "copper", "net": "ground",
-                   "at": [1, 0], "diameter": 0.3, "layer": "In2.Cu"}
+                   "at": [1, 0], "diameter": 0.3, "layer": 3}
         with self.assertRaisesRegex(rf.RFError, "intrudes"):
-            rf.validate_ground_corridor(retained + [overlay], layers, "In2.Cu", [0, 6, 0.5])
+            rf.validate_ground_corridor(retained + [overlay], layers, 3, [0, 6, 0.5])
 
     def test_exit_layer_must_be_an_inner_layer_for_both_mount_types(self):
         for make in (self.recipe, self.pth_recipe):
             for count in (4, 6):
-                for layer in ("F.Cu", "B.Cu"):
+                for layer in (1, count):
                     recipe = make()
                     resize(recipe, count, layer)
                     with self.subTest(mount=recipe["dependencies"]["base_part"]["mount"], layer=layer), \
-                            self.assertRaisesRegex(rf.RFError, f"exit layer {layer} is an outer layer; "
+                            self.assertRaisesRegex(rf.RFError, f"exit layer L{layer} is an outer layer; "
                                                    "routing on outer layers is never allowed"):
                         rf.generate_payload(recipe)
             # A two-layer board has no inner layer to exit on.
             recipe = make()
-            resize(recipe, 2, "B.Cu")
+            resize(recipe, 2, 2)
             with self.assertRaisesRegex(rf.RFError, "outer layer"):
                 rf.generate_payload(recipe)
-            for layer in ("In1.Cu", "In4.Cu"):
+            for layer in (2, 5):
                 recipe = make()
                 resize(recipe, 6, layer)
                 rf.generate_payload(recipe)
@@ -269,32 +258,32 @@ class RFRecipeTests(unittest.TestCase):
         # SMD pin: a microvia ring runs from the mount layer to the ground
         # disc layer, one below the exit.
         recipe = self.recipe()
-        layers = resize(recipe, 8, "In2.Cu")
+        layers = resize(recipe, 8, 3)
         ground = recipe["parameters"]["ground_via"]
         ground.update(via_type="microvia", construction="stacked")
         payload = rf.generate_payload(recipe)
         ring = objects(payload, type="via", net="ground")
-        self.assertEqual(objects(payload, purpose="ground-disc")[0]["layer"], "In3.Cu")
+        self.assertEqual(objects(payload, purpose="ground-disc")[0]["layer"], 4)
         self.assertEqual({tuple(via["layers"]) for via in ring}, set(zip(layers[:3], layers[1:4])))
         self.assertEqual(len(ring), 9 * 3)
         # Every layer pair sits at the same nine positions.
         self.assertEqual(len({tuple(via["at"]) for via in ring}), 9)
         # Through-hole pin: microvias on every layer pair of the board.
         recipe = self.pth_recipe()
-        layers = resize(recipe, 8, "In2.Cu")
+        layers = resize(recipe, 8, 3)
         recipe["parameters"]["ground_via"].update(via_type="microvia", construction="stacked")
         ring = objects(rf.generate_payload(recipe), type="via", net="ground")
         self.assertEqual({tuple(via["layers"]) for via in ring}, set(zip(layers, layers[1:])))
         # Through vias span the board for either pin.
         for make in (self.recipe, self.pth_recipe):
             recipe = make()
-            layers = resize(recipe, 8, "In2.Cu")
+            layers = resize(recipe, 8, 3)
             ring = objects(rf.generate_payload(recipe), type="via", net="ground")
             self.assertEqual({(via["via_type"], tuple(via["layers"])) for via in ring},
-                             {("through", ("F.Cu", "B.Cu"))})
+                             {("through", (1, 8))})
         # There is no setting for the extent.
         recipe = self.recipe()
-        recipe["parameters"]["ground_via"]["stop_layer"] = "In1.Cu"
+        recipe["parameters"]["ground_via"]["stop_layer"] = 2
         with self.assertRaisesRegex(rf.RFError, "unsupported fields \\['stop_layer'\\]"):
             rf.generate_payload(recipe)
         ground = self.recipe()["parameters"]["ground_via"]
@@ -308,7 +297,7 @@ class RFRecipeTests(unittest.TestCase):
 
     def test_staggered_ring_alternates_pairs_between_pattern_and_midpoints(self):
         recipe = self.pth_recipe()
-        layers = resize(recipe, 6, "In2.Cu")
+        layers = resize(recipe, 6, 3)
         ground = recipe["parameters"]["ground_via"]
         ground.update(via_type="microvia", diameter=0.3, drill=0.1, construction="staggered")
         payload = rf.generate_payload(recipe)
@@ -328,15 +317,15 @@ class RFRecipeTests(unittest.TestCase):
         self.assertEqual(len(vias), 9 * 3 + 8 * 2)
         self.assertEqual(len({via["id"] for via in vias}), len(vias))
         # A full circle keeps the count at the midpoints. An SMD ring with the
-        # exit on In1.Cu has two pairs: F.Cu–In1.Cu and In1.Cu–In2.Cu.
+        # exit on L2 has two pairs: L1–L2 and L2–L3.
         recipe = self.recipe()
-        resize(recipe, 6, "In1.Cu")
+        resize(recipe, 6, 2)
         recipe["parameters"]["ground_via"].update(via_type="microvia", diameter=0.3, drill=0.1,
                                                   construction="staggered")
         recipe["parameters"]["ground_ring"].update(start_deg=20, end_deg=380, count=5)
         full = objects(rf.generate_payload(recipe), type="via", net="ground")
         self.assertEqual(len(full), 5 + 5)
-        self.assertEqual(sorted(angle(via) for via in full if via["layers"] == ["In1.Cu", "In2.Cu"]),
+        self.assertEqual(sorted(angle(via) for via in full if via["layers"] == [2, 3]),
                          [56, 128, 200, 272, 344])
         # A midpoint land is held out of the exit corridor like any other.
         recipe["parameters"]["ground_ring"].update(start_deg=30, end_deg=390, count=6)
@@ -356,39 +345,30 @@ class RFRecipeTests(unittest.TestCase):
             rf.generate_payload(recipe)
         # Staggered: each set alone is clear, but on the shared layer the
         # midpoint lands fall between the entered ones, 45° apart. The SMD
-        # ring with the exit on In1.Cu has the pairs F.Cu–In1.Cu and
-        # In1.Cu–In2.Cu, which share In1.Cu.
+        # ring with the exit on L2 has the pairs L1–L2 and
+        # L2–L3, which share L2.
         recipe = self.recipe()
-        resize(recipe, 6, "In1.Cu")
+        resize(recipe, 6, 2)
         ground = recipe["parameters"]["ground_via"]
         recipe["parameters"]["ground_ring"].update(start_deg=90, end_deg=270, count=3)
         half = 2 * 2.0 * math.sin(math.radians(22.5))
         ground.update(via_type="microvia", drill=0.1, construction="stacked", diameter=half + 0.01)
         rf.generate_payload(recipe)  # Stacked: only the entered positions exist.
         ground["construction"] = "staggered"
-        with self.assertRaisesRegex(rf.RFError, "In1.Cu: ground via lands overlap"):
+        with self.assertRaisesRegex(rf.RFError, "L2: ground via lands overlap"):
             rf.generate_payload(recipe)
         ground["diameter"] = half - 1e-10
         rf.generate_payload(recipe)  # Tangent on the shared layer passes.
-        # An overlay enlarges the lands on its layer and is tested there.
-        ground["diameter"] = 0.3
-        recipe["parameters"]["tuned_ground_copper"] = {"In1.Cu": half + 0.01}
-        with self.assertRaisesRegex(rf.RFError, "In1.Cu: ground via lands overlap"):
-            rf.generate_payload(recipe)
-        recipe["parameters"]["tuned_ground_copper"] = {"In1.Cu": 0.5}
-        payload = rf.generate_payload(recipe)
-        # Both sets carry the overlay on the layer they share.
-        self.assertEqual(len(objects(payload, purpose="ground-overlay", layer="In1.Cu")), 3 + 2)
-        recipe["parameters"]["tuned_ground_copper"] = {"In4.Cu": 0.5}
-        with self.assertRaisesRegex(rf.RFError, "requires a ground via land"):
+        recipe["parameters"]["tuned_ground_copper"] = {}
+        with self.assertRaisesRegex(rf.RFError, "unsupported fields"):
             rf.generate_payload(recipe)
 
     def test_omission_never_shrinks_base_or_via(self):
         recipe = self.recipe()
-        recipe["parameters"]["tuned_signal_copper"] = {layer: None for layer in recipe["parameters"]["stackup"]}
+        recipe["parameters"]["signal_pads"].update(exit=None, inner=None)
         payload = rf.generate_payload(recipe)
         self.assertFalse(objects(payload, purpose="signal-overlay"))
-        recipe["parameters"]["tuned_signal_copper"]["In1.Cu"] = 0.3
+        recipe["parameters"]["signal_pads"]["inner"] = 0.3
         with self.assertRaisesRegex(rf.RFError, "cannot shrink"):
             rf.generate_payload(recipe)
 
@@ -396,32 +376,28 @@ class RFRecipeTests(unittest.TestCase):
         recipe = self.recipe()
         payload = rf.generate_payload(recipe)
         self.assertEqual([o["layers"] for o in objects(payload, purpose="antipad")],
-                         [["F.Cu"], ["In1.Cu"], ["In2.Cu"]])
-        recipe["parameters"]["antipads"]["B.Cu"] = 1.1
-        with self.assertRaisesRegex(rf.RFError, "exactly these layers: F.Cu, In1.Cu, In2.Cu"):
+                         [[1], [2], [3]])
+        recipe["parameters"]["antipads"]["overrides"] = [{"layer": 4, "diameter": 1.1}]
+        with self.assertRaises(rf.RFError):
             rf.generate_payload(recipe)
         recipe = self.recipe()
-        del recipe["parameters"]["antipads"]["In1.Cu"]
-        with self.assertRaisesRegex(rf.RFError, "exactly these layers"):
-            rf.generate_payload(recipe)
-        recipe = self.recipe()
-        recipe["parameters"]["antipad_span"] = ["F.Cu", "B.Cu"]
+        recipe["parameters"]["antipad_span"] = [1, 4]
         with self.assertRaisesRegex(rf.RFError, "unsupported fields"):
             rf.generate_payload(recipe)
         # No signal copper where there is no antipad.
         recipe = self.recipe()
-        recipe["parameters"]["tuned_signal_copper"]["B.Cu"] = 0.6
-        with self.assertRaisesRegex(rf.RFError, "beyond the exit layer"):
+        recipe["parameters"]["signal_pads"]["overrides"] = [{"layer": 4, "diameter": 0.6}]
+        with self.assertRaisesRegex(rf.RFError, "ineligible|beyond"):
             rf.generate_payload(recipe)
 
     def test_antipad_dimensions_and_gap(self):
         recipe = self.recipe()
-        recipe["parameters"]["antipads"]["In2.Cu"] = 0.7
+        recipe["parameters"]["antipads"]["exit"] = 0.7
         with self.assertRaisesRegex(rf.RFError, "ground-pour gap"):
             rf.generate_payload(recipe)
         recipe = self.recipe()
-        recipe["parameters"]["antipads"]["F.Cu"] = 3.5
-        with self.assertRaisesRegex(rf.RFError, "intrudes on F.Cu antipad"):
+        recipe["parameters"]["antipads"]["mount"] = 3.5
+        with self.assertRaisesRegex(rf.RFError, "intrudes on L1 antipad"):
             rf.generate_payload(recipe)
         for radius in [0.1, 1, 100]:
             points = rf._circle_points([0, 0], radius)
@@ -436,11 +412,11 @@ class RFRecipeTests(unittest.TestCase):
         payload = rf.generate_payload(recipe)
         self.assertEqual(objects(payload, purpose="ground-disc"), [
             {"id": "ground-disc", "type": "copper", "shape": "circle", "purpose": "ground-disc",
-             "net": "ground", "at": [0, 0], "layer": "B.Cu", "diameter": 3.175}])
+             "net": "ground", "at": [0, 0], "layer": 4, "diameter": 3.175}])
         # It is solid ground: no antipad opens that layer.
-        self.assertFalse([o for o in objects(payload, purpose="antipad") if "B.Cu" in o["layers"]])
-        resize(recipe, 6, "In1.Cu")
-        self.assertEqual(objects(rf.generate_payload(recipe), purpose="ground-disc")[0]["layer"], "In2.Cu")
+        self.assertFalse([o for o in objects(payload, purpose="antipad") if 4 in o["layers"]])
+        resize(recipe, 6, 2)
+        self.assertEqual(objects(rf.generate_payload(recipe), purpose="ground-disc")[0]["layer"], 3)
         # A through-hole pin has no ground disc: its barrel passes every layer.
         self.assertFalse(objects(rf.generate_payload(self.pth_recipe()), purpose="ground-disc"))
 
@@ -496,41 +472,46 @@ class RFRecipeTests(unittest.TestCase):
 
     def test_pth_lands_only_on_outer_and_exit_layers_and_antipads_on_every_layer(self):
         recipe = self.pth_recipe()
-        layers = resize(recipe, 6, "In2.Cu")
+        layers = resize(recipe, 6, 3)
         params = recipe["parameters"]
         self.assertIsNone(params["signal_via"])
         payload = rf.generate_payload(recipe)
         self.assertFalse(objects(payload, type="via", net="signal"))
         self.assertEqual([o["layers"] for o in objects(payload, purpose="antipad")], [[l] for l in layers])
-        del params["antipads"]["In4.Cu"]
-        with self.assertRaisesRegex(rf.RFError, "every layer for a through-hole pin"):
-            rf.generate_payload(recipe)
         # Gap 0.2. Land layers (outers and the exit) must clear the 0.508 land;
         # other inner layers carry the bare 0.381 barrel only.
-        for layer, passes, blocks in (("F.Cu", 0.908, 0.907), ("B.Cu", 0.908, 0.907),
-                                      ("In2.Cu", 0.908, 0.907), ("In1.Cu", 0.781, 0.780),
-                                      ("In3.Cu", 0.781, 0.780), ("In4.Cu", 0.781, 0.780)):
-            params["antipads"] = {name: 1.1 for name in layers}
-            params["antipads"][layer] = passes
-            rf.generate_payload(recipe)
-            params["antipads"][layer] = blocks
-            with self.subTest(layer=layer), self.assertRaisesRegex(rf.RFError, f"{layer}: antipad must include"):
-                rf.generate_payload(recipe)
-        params["antipads"] = {name: 1.1 for name in layers}
+        for layer, passes, blocks in ((1, 0.908, 0.907), (6, 0.908, 0.907),
+                                      (3, 0.908, 0.907), (2, 0.781, 0.780),
+                                      (4, 0.781, 0.780), (5, 0.781, 0.780)):
+            for diameter, valid in ((passes, True), (blocks, False)):
+                settings = {"mount": 1.1, "exit": 1.1, "overrides": []}
+                if layer == 1:
+                    settings["mount"] = diameter
+                elif layer == 3:
+                    settings["exit"] = diameter
+                else:
+                    settings["overrides"] = [{"layer": layer, "diameter": diameter}]
+                params["antipads"] = settings
+                if valid:
+                    rf.generate_payload(recipe)
+                else:
+                    with self.subTest(layer=layer), self.assertRaisesRegex(rf.RFError, "antipad must include"):
+                        rf.generate_payload(recipe)
+        params["antipads"] = {"mount": 1.1, "exit": 1.1, "overrides": []}
         # Overlay copper: never smaller than the land where one exists; on a
         # bare-barrel layer it is a tuning disc that must exceed the hole.
-        params["tuned_signal_copper"]["In2.Cu"] = 0.5
-        with self.assertRaisesRegex(rf.RFError, "In2.Cu: tuned copper cannot shrink"):
+        params["signal_pads"]["exit"] = 0.5
+        with self.assertRaisesRegex(rf.RFError, "L3: tuned copper cannot shrink"):
             rf.generate_payload(recipe)
-        params["tuned_signal_copper"]["In2.Cu"] = 0.508
+        params["signal_pads"]["exit"] = 0.508
         self.assertFalse(objects(rf.generate_payload(recipe), purpose="signal-overlay"))
-        params["tuned_signal_copper"]["In2.Cu"] = None
-        params["tuned_signal_copper"]["In3.Cu"] = 0.381
-        with self.assertRaisesRegex(rf.RFError, "In3.Cu: tuned copper must exceed the plated signal hole"):
+        params["signal_pads"]["exit"] = None
+        params["signal_pads"]["overrides"] = [{"layer": 4, "diameter": 0.381}]
+        with self.assertRaisesRegex(rf.RFError, "L4: tuned copper must exceed the plated signal hole"):
             rf.generate_payload(recipe)
-        params["tuned_signal_copper"]["In3.Cu"] = 0.45
+        params["signal_pads"]["overrides"] = [{"layer": 4, "diameter": 0.45}]
         self.assertEqual([o["id"] for o in objects(rf.generate_payload(recipe), purpose="signal-overlay")],
-                         ["signal-copper-In3.Cu"])
+                         ["signal-copper-4"])
         params["signal_via"] = {"diameter": 0.45, "drill": 0.2}
         with self.assertRaisesRegex(rf.RFError, "signal_via must be null"):
             rf.generate_payload(recipe)
@@ -562,8 +543,8 @@ class RFRecipeTests(unittest.TestCase):
         # A tuning disc is measured against the microvia it surrounds.
         recipe = rf.default_recipe(smd_part())
         recipe["parameters"]["signal_via"] = {"drill": 0.5, "diameter": 0.56}
-        recipe["parameters"]["tuned_signal_copper"].update({"In1.Cu": 0.6, "In2.Cu": 0.65})
-        self.assertEqual(rings(recipe), [("signal via", 0.03, 0.0635), ("signal copper In1.Cu", 0.05, 0.0635)])
+        recipe["parameters"]["signal_pads"].update(inner=0.6, exit=0.65)
+        self.assertEqual(rings(recipe), [("signal via", 0.03, 0.0635), ("signal copper L2", 0.05, 0.0635)])
         # Mechanically drilled holes: 5 mil (0.127 mm). Through ground vias:
         recipe = self.recipe()
         self.assertEqual(rings(recipe), [])
@@ -571,9 +552,6 @@ class RFRecipeTests(unittest.TestCase):
         self.assertEqual(rings(recipe), [])  # Exactly 5 mil.
         recipe["parameters"]["ground_via"]["diameter"] = 0.55
         self.assertEqual(rings(recipe), [("ground via", 0.125, 0.127)])
-        # An enlarged ground land is measured against its via too.
-        recipe["parameters"]["tuned_ground_copper"] = {"F.Cu": 0.552, "In1.Cu": 0.56}
-        self.assertEqual(rings(recipe), [("ground via", 0.125, 0.127), ("ground copper F.Cu", 0.126, 0.127)])
         # The same 0.125 mm ring on a microvia is well inside its 2.5 mil limit.
         recipe = self.recipe()
         recipe["parameters"]["ground_via"].update(via_type="microvia", construction="stacked",
@@ -586,14 +564,14 @@ class RFRecipeTests(unittest.TestCase):
              "limit_mm": 0.127,
              "message": "footprint signal land: annular ring 0.0635 mm is under the 0.127 mm "
                         "(5 mil) limit for a mechanically drilled hole"}])
-        # Tuning discs around the barrel, on a land layer (the In2.Cu exit) and
-        # on an inner layer with no connection (In1.Cu), use the drilled limit.
-        recipe["parameters"]["tuned_signal_copper"].update({"In1.Cu": 0.5, "In2.Cu": 0.6})
+        # Tuning discs around the barrel, on a land layer (the L3 exit) and
+        # on an inner layer with no connection (L2), use the drilled limit.
+        recipe["parameters"]["signal_pads"].update(inner=0.5, exit=0.6)
         self.assertEqual(rings(recipe), [("footprint signal land", 0.0635, 0.127),
-                                         ("signal copper In1.Cu", 0.0595, 0.127),
-                                         ("signal copper In2.Cu", 0.1095, 0.127)])
-        recipe["parameters"]["tuned_signal_copper"].update({"In1.Cu": 0.635, "In2.Cu": 0.7})
-        recipe["parameters"]["antipads"] = {l: 1.2 for l in recipe["parameters"]["stackup"]}
+                                         ("signal copper L2", 0.0595, 0.127),
+                                         ("signal copper L3", 0.1095, 0.127)])
+        recipe["parameters"]["signal_pads"].update(inner=0.635, exit=0.7)
+        recipe["parameters"]["antipads"].update(mount=1.2, exit=1.2)
         self.assertEqual(rings(recipe), [("footprint signal land", 0.0635, 0.127)])
         recipe["dependencies"]["base_part"]["signal_land"] = 0.635
         self.assertEqual(rf.recipe_warnings(recipe), [])
@@ -619,14 +597,12 @@ class RFRecipeTests(unittest.TestCase):
             self.assertEqual(params["ground_ring"],
                              {"radius": 1.11125, "start_deg": 30.0, "end_deg": 330.0, "count": 11})
             # The remaining defaults are mil values too: 10 mil trace, 8 mil
-            # gap, 43 mil antipads, 21 and 25 mil tuned signal copper.
+            # gap, 43 mil antipads, a 25 mil exit land.
             pth = part["mount"] == "PTH"
             self.assertEqual((params["trace_width"], params["ground_pour_gap"]), (0.254, 0.2032))
-            self.assertEqual(params["antipads"], {layer: 1.0922 for layer in
-                                                  (["F.Cu", "In1.Cu", "In2.Cu", "B.Cu"] if pth else
-                                                   ["F.Cu", "In1.Cu", "In2.Cu"])})
-            self.assertEqual(params["tuned_signal_copper"],
-                             {"F.Cu": None, "In1.Cu": None if pth else 0.5334, "In2.Cu": 0.635, "B.Cu": None})
+            self.assertEqual(params["antipads"], {"mount": 1.0922, "exit": 1.0922, "overrides": []})
+            self.assertEqual(params["signal_pads"],
+                             {"mount": None, "exit": 0.635, "inner": None, "overrides": []})
             review = rf.review_recipe(recipe)
             corridor = objects(review["payload"], purpose="exit-corridor")[0]
             self.assertEqual(corridor["points"][2], [1.11125, 0.3302])
@@ -643,26 +619,44 @@ class RFRecipeTests(unittest.TestCase):
         wide = {**smd_part(), "ground_annulus": {"inner_diameter": 2.0, "outer_diameter": 4.0}}
         self.assertEqual(rf.default_recipe(wide)["parameters"]["ground_ring"]["radius"], 1.5)
 
+    def test_pth_starting_pattern_uses_mount_and_shared_exit_antipads(self):
+        for side, mount, opposite in (("front", 1, 6), ("back", 6, 1)):
+            with self.subTest(side=side):
+                part = {**pth_part(), "side": side}
+                recipe = rf.default_recipe(part, copper_layer_count=6, signal_layer=3)
+                params = recipe["parameters"]
+                params["antipads"].update(mount=1.25, exit=1.4)
+                payload = rf.generate_payload(recipe)
+                rings = {o["layers"][0]: o["points"] for o in objects(payload, purpose="antipad")}
+                self.assertEqual(set(rings), set(range(1, 7)))
+                self.assertNotEqual(rings[mount], rings[3])
+                self.assertTrue(all(rings[layer] == rings[3] for layer in rings if layer != mount))
+                self.assertEqual([o["layer"] for o in objects(payload, purpose="signal-overlay")], [3])
+                params["signal_pads"].update(inner=0.6, overrides=[{"layer": 2, "diameter": None}])
+                payload = rf.generate_payload(recipe)
+                tuned = {o["layer"]: o["diameter"] for o in objects(payload, purpose="signal-overlay")}
+                self.assertEqual(tuned, {3: 0.635, 4: 0.6, 5: 0.6})
+                self.assertNotIn(opposite, tuned)
+
     def test_stackup_identity_is_the_copper_layer_count(self):
         part = smd_part()
         # One inspected part serves any layer count: nothing in it names a stackup.
         self.assertNotIn("inspection_stackup", part)
         for count in (4, 6, 12):
             recipe = rf.default_recipe(part)
-            resize(recipe, count, "In2.Cu")
+            resize(recipe, count, 3)
             artifact = rf.make_artifact(recipe, f"layers-{count}")
             self.assertEqual(artifact["compatibility"]["copper_layer_count"], count)
             self.assertNotIn("stackup", artifact["compatibility"])
             rf.validate_artifact(artifact, reopen=True)
         recipe = rf.default_recipe(part)
-        recipe["parameters"]["stackup"] = ["top", "In1.Cu", "In2.Cu", "bottom"]
-        with self.assertRaisesRegex(rf.RFError, "actual KiCad copper layers"):
+        recipe["parameters"]["signal_layer"] = "In2.Cu"
+        with self.assertRaises(rf.RFError):
             rf.generate_payload(recipe)
-        self.assertEqual(rf.copper_layer_names(2), ["F.Cu", "B.Cu"])
         for count in (3, 0, 34, "4", True):
             with self.subTest(count=count), self.assertRaises(rf.RFError):
-                rf.copper_layer_names(count)
-        artifact["compatibility"]["copper_layer_count"] = 4
+                rf.copper_layers(count)
+        artifact["compatibility"]["copper_layer_count"] = 2
         with self.assertRaises(rf.RFError):
             rf.validate_artifact(rehash(artifact))
 
@@ -671,20 +665,20 @@ class RFRecipeTests(unittest.TestCase):
         part["ground_annulus"] = {"inner_diameter": 1.2, "outer_diameter": 3.175}
         recipe = wide_ring(rf.default_recipe(part))
         rf.generate_payload(recipe)  # Signal land + gap fits inside the annular bore.
-        recipe["parameters"]["tuned_signal_copper"]["F.Cu"] = 1.5
-        recipe["parameters"]["antipads"]["F.Cu"] = 1.9
-        with self.assertRaisesRegex(rf.RFError, "F.Cu: signal copper or required gap reaches the footprint ground pad"):
+        recipe["parameters"]["signal_pads"]["mount"] = 1.5
+        recipe["parameters"]["antipads"]["mount"] = 1.9
+        with self.assertRaisesRegex(rf.RFError, "L1: signal copper or required gap reaches the footprint ground pad"):
             rf.make_artifact(recipe, "shorted")
         # Tangency at the required ground clearance is accepted.
-        recipe["parameters"]["tuned_signal_copper"]["F.Cu"] = 0.8
+        recipe["parameters"]["signal_pads"]["mount"] = 0.8
         rf.generate_payload(recipe)
-        recipe["parameters"]["tuned_signal_copper"]["F.Cu"] = 0.801
+        recipe["parameters"]["signal_pads"]["mount"] = 0.801
         with self.assertRaisesRegex(rf.RFError, "reaches the footprint ground pad"):
             rf.generate_payload(recipe)
         self.assertEqual(recipe["dependencies"]["base_part"], part)
         # The ground pad is mount-side copper only: other layers are unaffected.
-        recipe["parameters"]["tuned_signal_copper"].update({"F.Cu": None, "B.Cu": 1.5})
-        recipe["parameters"]["antipads"]["B.Cu"] = 1.9
+        recipe["parameters"]["signal_pads"].update(mount=None, overrides=[{"layer": 4, "diameter": 1.5}])
+        recipe["parameters"]["antipads"]["overrides"] = [{"layer": 4, "diameter": 1.9}]
         rf.generate_payload(recipe)
 
     def test_base_part_needs_one_solid_annular_ground_pad(self):
@@ -785,7 +779,7 @@ class RFRecipeTests(unittest.TestCase):
             self.assertEqual(rf.list_library(library), [])
             smd = rf.save_artifact(library, rf.make_artifact(self.recipe(), "b-smd"))
             recipe = self.pth_recipe()
-            resize(recipe, 6, "In3.Cu")
+            resize(recipe, 6, 4)
             pth = rf.save_artifact(library, rf.make_artifact(recipe, "A-through"))
             os.utime(smd, ns=(5_000_000_000, 5_000_000_000))
             os.utime(pth, ns=(7_500_000_000, 7_500_000_000))
@@ -804,11 +798,11 @@ class RFRecipeTests(unittest.TestCase):
                                             "exit_layer", "last_modified", "path", "error"})
             self.assertEqual(rows[0], {
                 "name": "A-through", "connector": "Approved:GPPO", "pin_type": "through-hole",
-                "copper_layer_count": 6, "exit_layer": "In3.Cu", "last_modified": 7.5,
+                "copper_layer_count": 6, "exit_layer": 4, "last_modified": 7.5,
                 "path": str(pth), "error": None})
             self.assertEqual(rows[1], {
                 "name": "b-smd", "connector": "Approved:GPPO", "pin_type": "SMD",
-                "copper_layer_count": 4, "exit_layer": "In2.Cu", "last_modified": 5.0,
+                "copper_layer_count": 4, "exit_layer": 3, "last_modified": 5.0,
                 "path": str(smd), "error": None})
             # Files that fail to load are listed with the reason.
             for row, message in zip(rows[2:], ("cannot read RF transition", "holds the transition other-name",
@@ -858,7 +852,7 @@ class RFRecipeTests(unittest.TestCase):
             elif change == "moved":
                 trace["end"] = [1.0, 0]
             elif change == "layer":
-                trace["layer"] = "In1.Cu"
+                trace["layer"] = 2
             else:
                 del bad["payload"]["anchors"]["handoff"]
             with self.subTest(change=change), self.assertRaisesRegex(rf.RFError, "exit trace|anchors"):
@@ -929,7 +923,7 @@ class RFNativeTests(unittest.TestCase):
             self.assertEqual(part["sha256"], hashlib.sha256(before).hexdigest())
             # The same inspection serves a board with another layer count.
             expanded = deepcopy(recipe)
-            resize(expanded, 6, "In3.Cu")
+            resize(expanded, 6, 4)
             payload = rf.generate_payload(expanded)
             self.assertEqual(len(objects(payload, purpose="antipad")), 6)
 
@@ -972,9 +966,9 @@ class RFNativeTests(unittest.TestCase):
             "no-ground-pad": ([], "exactly one physical ground pad"),
             "through-hole-ground": (
                 ['(pad "2" thru_hole circle (at 2 0) (size 1 1) (drill 0.5) (layers "*.Cu" "*.Mask"))'],
-                "ground pad must be SMD copper on the selected mount side"),
+                "ground pad must be SMD copper on the front source layer"),
             "back-side-ground": ([annulus % ("2", "1.11125", '"B.Cu" "B.Mask"')],
-                                 "ground pad must be SMD copper on the selected mount side"),
+                                 "ground pad must be SMD copper on the front source layer"),
             "round-ground": (['(pad "2" smd circle (at 2 0) (size 1 1) (layers "F.Cu") (zone_connect 2))'],
                              "one annular \\(donut\\) pad"),
             "off-centre-ground": ([annulus % ("2", "1.2", front)], "centred on the signal pad"),
@@ -1040,9 +1034,12 @@ class RFNativeTests(unittest.TestCase):
             # and the via-in-pad ring ties it to that pad.
             self.assertEqual(objects(review["payload"], purpose="ground-disc")[0]["diameter"], 3.175)
             self.assertEqual(review["warnings"], [])
-            # A front-drawn source is not mirrored: back mounting needs its own.
-            with self.assertRaisesRegex(rf.RFError, "selected mount side"):
-                read_base_part(path, side="back", approved=True)
+            back = read_base_part(path, side="back", approved=True)
+            self.assertEqual(back["sha256"], part["sha256"])
+            payload = rf.generate_payload(rf.default_recipe(back))
+            self.assertEqual(payload["layer_roles"], {"mount": 4, "signal": 3})
+            self.assertEqual(objects(payload, purpose="ground-disc")[0]["layer"], 2)
+            self.assertEqual([o["layer"] for o in objects(payload, purpose="signal-overlay")], [3])
 
     @unittest.skipUnless(os.environ.get("DISPLAY"), "native wx preview requires a display")
     def test_native_dialog_validation_and_stale_publication_gate(self):
@@ -1073,7 +1070,7 @@ class RFNativeTests(unittest.TestCase):
             dialog.validate(None)
             self.assertTrue(dialog.save.IsEnabled())
             self.assertEqual(dialog.validated[2]["name"], "launch-L3-copy")
-            self.assertEqual(dialog.validated[2]["recipe"], json.loads(dialog.editor.GetValue()))
+            self.assertEqual(dialog.validated[2]["recipe"]["parameters"], json.loads(dialog.editor.GetValue()))
             dialog.name.SetValue("")
             dialog.validate(None)
             self.assertIn("BLOCKED", dialog.report.GetValue())
@@ -1084,6 +1081,51 @@ class RFNativeTests(unittest.TestCase):
             self.assertFalse(dialog.save.IsEnabled())
             dialog.validate(None)
             self.assertIn("BLOCKED", dialog.report.GetValue())
+
+            dialog.set_recipe(rf.default_recipe())
+            self.assertEqual(dialog.mount_side.GetStringSelection(), "Front")
+            with tempfile.TemporaryDirectory() as temporary:
+                path = self.write_footprint(
+                    Path(temporary) / "Approved.pretty", "renumbered",
+                    '(pad "S" smd circle (at 0 0) (size 0.45 0.45) (layers "F.Cu" "F.Mask" "F.Paste"))',
+                    self.GROUND.replace('"2"', '"G"'))
+                dialog.set_source(path)
+                self.assertEqual(dialog.base_path, path)
+                self.assertEqual(dialog.signal_pin.GetValue(), "1")
+                self.assertEqual(dialog.ground_pin.GetValue(), "2")
+                self.assertEqual(dialog.source_icon.GetLabel(), "✕")
+                self.assertIn(path.name, dialog.source_status.GetLabel())
+                self.assertFalse(dialog.save.IsEnabled())
+                dialog.open_source_finding(None)
+                app.Yield()
+                self.assertEqual(dialog.pages.GetSelection(), dialog.pinout_page)
+                self.assertEqual(dialog.signal_pin.GetSelection(), (0, 1))
+
+                dialog.signal_pin.SetValue("S")
+                self.assertEqual(dialog.source_icon.GetLabel(), "✕")
+                self.assertEqual(dialog.ground_pin.GetValue(), "2")
+                dialog.open_source_finding(None)
+                app.Yield()
+                self.assertEqual(dialog.ground_pin.GetSelection(), (0, 1))
+                dialog.ground_pin.SetValue("G")
+                self.assertEqual(dialog.source_icon.GetLabel(), "✓")
+                self.assertFalse(dialog.finding_link.IsShown())
+                dialog.validate(None)
+                self.assertTrue(dialog.save.IsEnabled(), dialog.report.GetValue())
+                front = dialog.validated[2]
+                part = front["recipe"]["dependencies"]["base_part"]
+                self.assertEqual(front["payload"]["pin_roles"], {"signal": "S", "ground": "G"})
+
+                params = json.loads(dialog.editor.GetValue())
+                params["signal_pads"]["overrides"] = [{"layer": 2, "diameter": 0.5}]
+                dialog.editor.SetValue(json.dumps(params))
+                dialog.mount_side.SetSelection(1)
+                dialog.inspect_source()
+                dialog.validate(None)
+                self.assertFalse(dialog.save.IsEnabled())
+                self.assertIn("ineligible for this transition", dialog.report.GetValue())
+                self.assertEqual(json.loads(dialog.editor.GetValue()), params)
+                self.assertEqual(dialog.recipe["dependencies"]["base_part"]["sha256"], part["sha256"])
         finally:
             dialog.Destroy()
             app.Yield()

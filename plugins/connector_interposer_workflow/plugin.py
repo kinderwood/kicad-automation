@@ -25,6 +25,7 @@ class ConnectorToInterposerWorkflowPlugin(pcbnew.ActionPlugin):
             wx.MessageBox('Save the PCB in its project before opening Workflow.', self.name, wx.OK | wx.ICON_INFORMATION)
             return
         from .controller import NativeProcessBackend, open_controller
+        from .backend import NativeBackend
         from .ui import WorkflowDialog
         parent = next((window for window in wx.GetTopLevelWindows() if 'PCB Editor' in window.GetTitle()), None)
         try:
@@ -34,9 +35,7 @@ class ConnectorToInterposerWorkflowPlugin(pcbnew.ActionPlugin):
             )
             if controller is None:
                 return
-            count = board.GetCopperLayerCount()
-            copper = [pcbnew.F_Cu] + [getattr(pcbnew, 'In%d_Cu' % i) for i in range(1, count-1)] + [pcbnew.B_Cu]
-            controller.set_layers([board.GetLayerName(layer) for layer in copper])
+            controller.set_layers(NativeBackend(pcbnew).copper_layers(board))
             settings = board.GetDesignSettings()
             controller.set_board_microvia_rules(
                 [(pcbnew.ToMM(item.m_Diameter), pcbnew.ToMM(item.m_Drill))

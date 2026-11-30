@@ -1,4 +1,5 @@
 """Workflow session invariants and optional real native-dialog smoke coverage."""
+from dataclasses import replace
 import math
 import os
 from pathlib import Path
@@ -16,28 +17,32 @@ from plugins.connector_interposer_workflow.controller import (
 )
 
 
-def write_transition(path, part_id, part_sha256, layer='F.Cu',
-                     stack=('F.Cu', 'B.Cu'), name='test-transition', diameter=.8):
-    from plugins.connector_interposer_workflow.artifacts import canonical, sha256
+def write_transition(path, part_id, part_sha256, layer=2, copper_layer_count=4,
+                     name='test-transition', diameter=.8, side='front',
+                     signal_pin='1', ground_pin='2'):
+    import json
+    from plugins.connector_interposer_workflow.artifacts import sha256
     artifact = {
         'schema': 'gppo.artifact/3.0', 'name': name,
-        'kind': 'rf-transition', 'payload_schema': 'gppo.rf/2.0',
+        'kind': 'rf-transition', 'payload_schema': 'gppo.rf/3.0',
         'recipe': {'fixture': True},
         'compatibility': {
             'part_id': part_id, 'part_sha256': part_sha256, 'mount': 'PTH',
-            'side': 'front',
-            'copper_layer_count': len(stack),
+            'side': side, 'copper_layer_count': copper_layer_count,
         },
         'required_capabilities': ['net-copper-shapes', 'native-tracks'],
         'payload': {
             'units': 'mm', 'coordinates': 'x-right-y-up-ccw',
             'net_roles': ['signal', 'ground'],
+            'pin_roles': {'signal': signal_pin, 'ground': ground_pin},
             'anchors': {'signal': [0, 0], 'exit_direction_deg': 0,
                         'handoff': [2, 0]},
-            'layer_roles': {'mount': 'F.Cu', 'signal': layer},
+            'layer_roles': {'mount': 1 if side == 'front' else copper_layer_count,
+                            'signal': layer},
             'objects': [{
                 'id': 'signal-land', 'type': 'copper', 'shape': 'circle',
-                'net': 'signal', 'at': [0, 0], 'diameter': diameter, 'layer': layer,
+                'purpose': 'signal-overlay', 'net': 'signal', 'at': [0, 0],
+                'diameter': diameter, 'layer': layer,
             }, {
                 'id': 'exit-trace', 'type': 'track', 'net': 'signal',
                 'layer': layer, 'width': .25, 'start': [0, 0], 'end': [2, 0],
@@ -49,7 +54,7 @@ def write_transition(path, part_id, part_sha256, layer='F.Cu',
         'payload': sha256(artifact['payload']), 'recipe': sha256(artifact['recipe']),
         'artifact': sha256(unsigned),
     }
-    Path(path).write_bytes(canonical(artifact))
+    Path(path).write_bytes((json.dumps(artifact, indent=2) + '\n').encode('utf-8'))
     return Path(path)
 
 
@@ -487,9 +492,9 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(self.controller.gang('J202')['display_units']['anchor_y'], 'mil')
 
     def _rf_requirement(self):
-        """The one RF requirement of a two-layer board with a through-hole GPPO."""
-        self.controller.set_layers(('F.Cu', 'B.Cu'))
-        self.controller.set_layer_mapping('L1', 'F.Cu')
+        """The one RF requirement of a four-layer board with a through-hole GPPO."""
+        self.controller.set_layers(('F.Cu', 'RF exit', 'Plane', 'B.Cu'))
+        self.controller.set_layer_mapping('L1', 'RF exit')
         self.controller.set_netclass_type('Control', 'DC')
         from plugins.connector_interposer_workflow.core.libraries import read_footprint
         part_path = self.root / 'GPPO.kicad_mod'
@@ -513,8 +518,8 @@ class ControllerTests(unittest.TestCase):
         requirement = self._rf_requirement()
         part_sha = requirement['part_sha256s'][0]
         self.assertEqual(
-            (requirement['netclass'], requirement['layer'], requirement['footprint']),
-            ('RF', 'F.Cu', 'Approved:GPPO'),
+            (requirement['netclass'], requirement['layer'], requirement['footprint'], requirement['side']),
+            ('RF', 'RF exit', 'Approved:GPPO', 'F'),
         )
         self.assertEqual(requirement['locations'], ('J101-1', 'J101-2'))
         self.assertFalse(any(issue.code == 'rf_transition'
@@ -543,13 +548,35 @@ class ControllerTests(unittest.TestCase):
         # It still matches on footprint id and hash, layer count, side and exit layer.
         for change, message in (({'footprint': 'Approved:Other'}, 'different connector footprint'),
                                 ({'part_sha256s': ('f' * 64,)}, 'footprint revision'),
-                                ({'sides': ('B',)}, 'different board side'),
+                                ({'side': 'B'}, 'different board side'),
                                 ({'layer': 'B.Cu'}, 'signal layer')):
             with self.subTest(change=change), self.assertRaisesRegex(ValueError, message):
                 self.controller._checked_transition({**requirement, **change}, artifact)
-        self.controller.copper_layers = ('F.Cu', 'In1.Cu', 'In2.Cu', 'B.Cu')
+        self.controller.copper_layers = ('F.Cu', 'B.Cu')
         with self.assertRaisesRegex(ValueError, 'layer count'):
             self.controller._checked_transition(requirement, artifact)
+
+    def test_rf_requirements_allow_both_sides_for_the_same_footprint_and_layer(self):
+        front = self._rf_requirement()
+        self.controller.set_netclass_type('Control', 'RF')
+        records = tuple(replace(record, netclass='RF') for record in self.controller.table.records)
+        self.controller.table = replace(self.controller.table, records=records)
+        self.controller.set_gang('J202', {
+            'part_id': front['part_paths'][0], 'library_id': front['footprint'],
+            'part_sha256': front['part_sha256s'][0], 'side': 'B',
+        })
+        requirements = {item['side']: item for item in self.controller.rf_transition_requirements()}
+        self.assertEqual(set(requirements), {'F', 'B'})
+        self.assertEqual(requirements['F']['locations'], ('J101-1', 'J101-2'))
+        self.assertEqual(requirements['B']['locations'], ('J202-1',))
+        for side, requirement in requirements.items():
+            artifact = write_transition(
+                self.root / f'{side}.gppo-rf.json', 'Approved:GPPO', front['part_sha256s'][0],
+                name=side, side='front' if side == 'F' else 'back',
+            )
+            self.controller.set_rf_transition(requirement['key'], artifact)
+        self.assertEqual({item['assignment']['name'] for item in self.controller.rf_transition_requirements()},
+                         {'F', 'B'})
 
     def test_resaved_library_transition_is_never_adopted_silently(self):
         requirement = self._rf_requirement()
@@ -1655,8 +1682,8 @@ class NativeDialogTests(unittest.TestCase):
             )))
             dialog.controller.table = table
             dialog.controller.set_netclass_type('CLOCK', 'RF')
-            dialog.controller.set_layers(('F.Cu', 'B.Cu'))
-            dialog.controller.set_layer_mapping('L1', 'F.Cu')
+            dialog.controller.set_layers(('F.Cu', 'In1.Cu', 'In2.Cu', 'B.Cu'))
+            dialog.controller.set_layer_mapping('L1', 'In1.Cu')
             dialog.controller.set_gang('J101', {
                 'part_id': str(part_path),
                 'library_id': 'Approved:GPPO', 'part_sha256': part.sha256,
@@ -2819,7 +2846,14 @@ class NativeControllerEndToEndTests(unittest.TestCase):
             root = Path(temporary)
             source = root / 'source'; source.mkdir()
             library = root / 'approved.pretty'; library.mkdir()
-            _fixture_records, gang_parts, interposer_parts = fixture(library, 3)
+            _fixture_records, _gang_parts, interposer_parts = fixture(library, 3)
+            rf_footprint = library / 'GPPO.kicad_mod'
+            rf_footprint.write_text(rf_footprint.read_text().replace('(pad "1"', '(pad "7"')
+                                    .replace('(pad "2"', '(pad "8"'))
+            rf_part = read_footprint(rf_footprint, 'Approved:GPPO')
+            approved_symbols = library / 'Approved.kicad_sym'
+            approved_symbols.write_text(approved_symbols.read_text().replace('(number "1"', '(number "7"')
+                                        .replace('(number "2"', '(number "8"'))
             dc_footprint = library / 'DSub.kicad_mod'
             dc_footprint.write_text(
                 '(footprint "DSub" (layer "F.Cu") '
@@ -2843,6 +2877,8 @@ class NativeControllerEndToEndTests(unittest.TestCase):
                 SignalRecord('PWR', 'DC', 'E1', 'A3', 'J1', '2', 'L1'),
             )
             board = self.p.BOARD()
+            board.SetCopperLayerCount(4)
+            board.SetLayerName(self.p.In1_Cu, "RF_ROUTE")
             pin1_uuid = None
             rf_pin1_uuid = None
             interposer_center_uuid = None
@@ -2877,16 +2913,16 @@ class NativeControllerEndToEndTests(unittest.TestCase):
             controller = WorkflowController(board_path, backend=NativeProcessBackend())
             controller.load_workbook(workbook)
             controller.set_netclass_type('RF', 'RF'); controller.set_netclass_type('DC', 'DC')
-            controller.set_layer_mapping('L1', 'F.Cu')
+            controller.set_layers(('F.Cu', 'RF_ROUTE', 'In2.Cu', 'B.Cu'))
+            controller.set_layer_mapping('L1', 'RF_ROUTE')
             inventory = controller.backend.call(
                 'inspect', board_path=str(board_path), source_layer='Dwgs.User',
             )
             revision = inventory['revision']
-            approved_symbols = library / 'Approved.kicad_sym'
             approved_sha = hashlib.sha256(approved_symbols.read_bytes()).hexdigest()
             controller.set_gang('J101', {
-                'part_id': gang_parts['J101'].footprint.path, 'library_id': 'Approved:GPPO',
-                'part_sha256': gang_parts['J101'].footprint.sha256,
+                'part_id': rf_part.path, 'library_id': 'Approved:GPPO',
+                'part_sha256': rf_part.sha256, 'side': 'B',
                 'symbol': {'path': str(approved_symbols), 'library_id': 'Approved:GPPO',
                            'sha256': approved_sha},
                 'row_lengths': [1], 'anchor': [20, 30], 'anchor_accepted': True,
@@ -2896,7 +2932,7 @@ class NativeControllerEndToEndTests(unittest.TestCase):
             })
             transition = write_transition(
                 root / 'rf.gppo-rf.json', 'Approved:GPPO',
-                gang_parts['J101'].footprint.sha256,
+                rf_part.sha256, side='back', signal_pin='7', ground_pin='8',
             )
             for requirement in controller.rf_transition_requirements():
                 controller.set_rf_transition(requirement['key'], transition)
@@ -2936,6 +2972,14 @@ class NativeControllerEndToEndTests(unittest.TestCase):
             output_board = self.p.LoadBoard(result['board_path'])
             placed = {footprint.GetReference(): footprint for footprint in output_board.GetFootprints()}
             self.assertEqual(set(placed), {'J101-1', 'J1', 'E1'})
+            pinned_rf = Path(result['board_path']).parent / '.connector-interposer-pinned' / 'rf'
+            self.assertEqual([path.read_bytes() for path in pinned_rf.glob('*.json')], [transition.read_bytes()])
+            rf_placed = placed['J101-1']
+            self.assertTrue(rf_placed.IsFlipped())
+            self.assertEqual({pad.GetNumber(): pad.GetNetname() for pad in rf_placed.Pads()},
+                             {'7': 'RF1', '8': 'GND'})
+            self.assertEqual({output_board.GetLayerName(track.GetLayer()) for track in output_board.GetTracks()
+                              if track.GetNetname() == 'RF1'}, {'RF_ROUTE'})
             dc_pads = {pad.GetNumber(): pad for pad in placed['J1'].Pads()}
             self.assertEqual((dc_pads['1'].GetPosition().x, dc_pads['1'].GetPosition().y),
                              (50000000, 50000000))
@@ -2946,6 +2990,14 @@ class NativeControllerEndToEndTests(unittest.TestCase):
             cli = ([os.environ['KICAD_TEST_APP_RUN'], 'kicad-cli']
                    if os.environ.get('KICAD_TEST_APP_RUN') else [shutil.which('kicad-cli')])
             if cli[0]:
+                from xml.etree import ElementTree
+                netlist = root / 'mixed.xml'
+                subprocess.run(cli + ['sch', 'export', 'netlist', '--format', 'kicadxml', '-o', str(netlist),
+                                      str(Path(result['board_path']).with_suffix('.kicad_sch'))],
+                               check=True, capture_output=True, timeout=120)
+                pins = {net.get('name'): node.get('pin') for net in ElementTree.parse(netlist).findall('.//nets/net')
+                        for node in net.findall('node') if node.get('ref') == 'J101-1'}
+                self.assertEqual(pins, {'RF1': '7', 'GND': '8'})
                 report_path = root / 'mixed-erc.json'
                 checked = subprocess.run(
                     cli + ['sch', 'erc', '--format', 'json', '-o', str(report_path),

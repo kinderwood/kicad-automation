@@ -54,8 +54,6 @@ SIGNAL_ROWS = PAD_ROWS[1:28:2]
 LIBRARY = ROOT / "library/Example.pretty"
 RF_FOOTPRINT = "GPPO_B012_L13_01_EXPERIMENTAL"
 RF_LIBRARY = ROOT / "library/rf"
-# Architecture worksheet layer alias to the literal exit layer of its transition.
-RF_EXIT_LAYERS = {"L2": "In1.Cu", "L3": "In2.Cu"}
 DC_FOOTPRINT = "DSub_9_Pins_Vertical"
 DC_ROW_LENGTHS = (5, 4)
 # Drawing annotation, authored in mils like the DXF it lands in.
@@ -464,15 +462,10 @@ def rf_artifacts() -> dict:
     """
     part = read_base_part(LIBRARY / (RF_FOOTPRINT + ".kicad_mod"), approved=True)
     result = {}
-    for architecture, copper in RF_EXIT_LAYERS.items():
-        recipe = default_recipe(part)
-        params = recipe["parameters"]
-        params["signal_layer"] = copper
-        # The default 25 mil signal disc, on whichever layer is the exit.
-        tuned = params["tuned_signal_copper"]["In2.Cu"]
-        params["tuned_signal_copper"] = {
-            layer: tuned if layer == copper else None for layer in params["stackup"]}
-        result[architecture] = make_artifact(recipe, f"RF-{architecture}")
+    for exit_layer in (2, 3):
+        recipe = default_recipe(part, signal_layer=exit_layer)
+        label = f"L{exit_layer}"
+        result[label] = make_artifact(recipe, f"RF-{label}")
     return result
 
 

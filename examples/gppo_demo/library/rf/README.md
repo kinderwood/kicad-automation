@@ -1,8 +1,8 @@
 # Experimental RF library fixtures
 
-RF-L2 exits on `In1.Cu` and RF-L3 on `In2.Cu`. Both use the four-layer
-`Example:GPPO_B012_L13_01_EXPERIMENTAL` footprint from vendor drawing
-OL-B012-L1X-01 revision B. Either transition serves the CLOCK and DATA nets.
+On a four-layer board, RF-L2 exits on physical layer 2 and RF-L3 on layer 3,
+counted from the top. Both use the `Example:GPPO_B012_L13_01_EXPERIMENTAL`
+footprint from vendor drawing OL-B012-L1X-01 revision B. Either transition serves the CLOCK and DATA nets.
 
 The plated center pin carries the signal. Eleven stacks of ground microvias
 sit in the footprint’s solid-connected ground pad at a radius of 43.75 mil,

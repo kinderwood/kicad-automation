@@ -1,7 +1,7 @@
 """RF recipes, declarative geometry and the transition library. No pcbnew or Workflow imports.
 
 All coordinates are millimetres, +X right, +Y up; positive angles are CCW.
-Layer names refer to the pinned stackup, not architecture worksheet aliases.
+Physical copper layers are numbered from 1 at the top to N at the bottom.
 """
 
 from copy import deepcopy
@@ -13,10 +13,10 @@ from pathlib import Path
 import re
 import uuid
 
-VERSION = "0.5.0"
+VERSION = "0.6.0"
 SCHEMA = "gppo.artifact/3.0"
-PAYLOAD_SCHEMA = "gppo.rf/2.0"
-RECIPE_SCHEMA = "gppo.rf-recipe/4.0"
+PAYLOAD_SCHEMA = "gppo.rf/3.0"
+RECIPE_SCHEMA = "gppo.rf-recipe/5.0"
 CAPABILITIES = {"native-vias", "net-copper-shapes", "layer-rule-areas",
                 "adjacent-microvia-stacks", "native-tracks", "filled-vias"}
 TOLERANCE_MM = 0.001
@@ -42,11 +42,15 @@ class RFExistsError(RFError):
     """A different transition is already saved under this name."""
 
 
-def copper_layer_names(count):
-    """Literal KiCad copper layer names, top to bottom, for a layer count."""
-    if isinstance(count, bool) or not isinstance(count, int) or count not in range(2, 33, 2):
+def copper_layers(count):
+    """Physical copper layer numbers in top-to-bottom order."""
+    if type(count) is not int or count not in range(2, 33, 2):
         raise RFError("copper layer count must be an even number from 2 to 32")
-    return ["F.Cu"] + [f"In{i}.Cu" for i in range(1, count - 1)] + ["B.Cu"]
+    return list(range(1, count + 1))
+
+
+def _is_layer(value, layers):
+    return type(value) is int and value in layers
 
 
 def canonical(value):
@@ -146,11 +150,11 @@ def ground_ring_default_radius(part=None):
     return round((annulus["inner_diameter"] + annulus["outer_diameter"]) / 4, 9)
 
 
-def via_layers(via, stackup):
-    layers = via.get("layers")
-    if not isinstance(layers, list) or len(layers) != 2 or any(l not in stackup for l in layers):
-        raise RFError("via layers must name two stackup layers")
-    first, last = (stackup.index(layer) for layer in layers)
+def via_layers(via, layers):
+    span = via.get("layers")
+    if not isinstance(span, list) or len(span) != 2 or any(not _is_layer(layer, layers) for layer in span):
+        raise RFError("via span requires two physical copper layer numbers")
+    first, last = span
     if first >= last:
         raise RFError("via span must follow top-to-bottom stackup order")
     via_type = via.get("via_type")
@@ -158,7 +162,7 @@ def via_layers(via, stackup):
         if last != first + 1:
             raise RFError("microvia span must connect adjacent layers")
     elif via_type == "through":
-        if first != 0 or last != len(stackup) - 1:
+        if first != layers[0] or last != layers[-1]:
             raise RFError("through via must span the entire board")
     else:
         raise RFError("unsupported via type: only through and one-layer microvia exist")
@@ -168,16 +172,16 @@ def via_layers(via, stackup):
     diameter = number(via.get("diameter"), "via diameter", True)
     if drill >= diameter:
         raise RFError("via diameter must exceed drill")
-    return stackup[first:last + 1]
+    return range(first, last + 1)
 
 
-def validate_ground_corridor(objects, stackup, signal_layer, corridor):
-    """Check pads, holes/barrels and overlays only where present on signal layer."""
+def validate_ground_corridor(objects, layers, signal_layer, corridor):
+    """Check ground copper and drilled barrels present on the signal layer."""
     for obj in objects:
         if obj.get("net") != "ground":
             continue
         if obj["type"] == "via":
-            if signal_layer not in via_layers(obj, stackup):
+            if signal_layer not in via_layers(obj, layers):
                 continue
             radius = max(obj["diameter"], obj["drill"]) / 2
         elif obj["type"] == "copper" and obj["layer"] == signal_layer:
@@ -188,36 +192,35 @@ def validate_ground_corridor(objects, stackup, signal_layer, corridor):
             raise RFError(f"{obj['id']}: ground pad/barrel/copper intrudes on signal-layer exit corridor")
 
 
-def default_recipe(part=None):
+def default_recipe(part=None, copper_layer_count=4, signal_layer=3):
     """Editable starting point. A validated approved base part is mandatory.
 
     The starting values follow the part's mount: an SMD pin gets a signal
     microvia stack and antipads from the mount layer to the exit layer; a
     through-hole pin uses its own barrel and gets an antipad on every layer.
     """
-    layers = copper_layer_names(4)
     pth = isinstance(part, dict) and part.get("mount") == "PTH"
-    antipad_layers = layers if pth else layers[:3]
+
     def mil(value):
         return round(value * MIL_MM, 9)
+
     # 5 mil drill and 10 mil pad microvias; the ground ring is via-in-pad.
     drill, pad = mil(5), mil(10)
+    antipad = mil(43)
     return {
         "schema": RECIPE_SCHEMA,
         "generator": {"id": "gppo-rf-transition", "version": VERSION},
         "units": "mm", "dependencies": {"base_part": deepcopy(part)},
         "parameters": {
-            "stackup": layers,
-            "signal_layer": "In2.Cu",
+            "copper_layer_count": copper_layer_count,
+            "signal_layer": signal_layer,
             "signal_via": None if pth else {"diameter": pad, "drill": drill},
             "ground_via": {"via_type": "microvia", "diameter": pad, "drill": drill,
                            "construction": "stacked"},
             "ground_ring": {"radius": ground_ring_default_radius(part),
                             "start_deg": 30.0, "end_deg": 330.0, "count": 11},
-            "tuned_signal_copper": {"F.Cu": None, "In1.Cu": None if pth else mil(21),
-                                    "In2.Cu": mil(25), "B.Cu": None},
-            "tuned_ground_copper": {},
-            "antipads": {layer: mil(43) for layer in antipad_layers},
+            "signal_pads": {"mount": None, "exit": mil(25), "inner": None, "overrides": []},
+            "antipads": {"mount": antipad, "exit": antipad, "overrides": []},
             "trace_width": mil(10), "ground_pour_gap": mil(8),
             "clock_deg": 0.0,
         },
@@ -231,8 +234,7 @@ def _validate_part(part):
         raise RFError("base part requires identity and exact source SHA-256")
     if part.get("mount") not in ("SMD", "PTH") or part.get("side") not in ("front", "back"):
         raise RFError("base part requires SMD/PTH mount and front/back side")
-    if not part.get("signal_pad") or not part.get("ground_pad") or part["signal_pad"] == part["ground_pad"]:
-        raise RFError("signal and ground pad identifiers must be distinct")
+    _validate_pin_roles({"signal": part.get("signal_pad"), "ground": part.get("ground_pad")})
     if part.get("signal_at") != [0, 0] or part.get("signal_shape") != "circle":
         raise RFError("only a circular signal land centered at footprint origin is supported")
     land = number(part.get("signal_land"), "base signal land diameter", True)
@@ -249,6 +251,13 @@ def _validate_part(part):
         raise RFError("invalid annular ground pad geometry")
     if part.get("ground_zone_connection") != "solid":
         raise RFError("the footprint ground pad must have a solid zone connection")
+
+
+def _validate_pin_roles(roles):
+    if (not isinstance(roles, dict) or set(roles) != {"signal", "ground"} or
+            any(not isinstance(value, str) or not value.strip() for value in roles.values()) or
+            roles["signal"] == roles["ground"]):
+        raise RFError("signal and ground pad identifiers must be distinct nonempty strings")
 
 
 def _via(identity, net, at, pair, config, via_type):
@@ -299,6 +308,43 @@ def recipe_warnings(recipe):
     return review_recipe(recipe)["warnings"]
 
 
+def _layer_overrides(values, eligible, label):
+    if not isinstance(values, list):
+        raise RFError(f"{label} overrides require a list of physical layer and diameter entries")
+    diameters = {}
+    for entry in values:
+        _keys(entry, ("layer", "diameter"), f"{label} override")
+        layer = entry["layer"]
+        if not _is_layer(layer, eligible):
+            raise RFError(f"{label} override layer {layer!r} is ineligible for this transition")
+        if layer in diameters:
+            raise RFError(f"{label}: duplicate override for layer {layer}")
+        diameters[layer] = entry["diameter"]
+    return diameters
+
+
+def _signal_diameters(config, layers, mount, exit_layer, opposite):
+    _keys(config, ("mount", "exit", "inner", "overrides"), "signal pads")
+    inner = [layer for layer in layers if layer not in (mount, exit_layer, opposite)]
+    uniform = config["inner"]
+    if uniform is not None:
+        number(uniform, "uniform inner signal pad diameter", True)
+    sizes = {layer: uniform for layer in inner}
+    sizes.update({mount: config["mount"], exit_layer: config["exit"]})
+    eligible = inner if opposite is None else [*inner, opposite]
+    sizes.update(_layer_overrides(config["overrides"], eligible, "signal pad"))
+    return sizes
+
+
+def _antipad_diameters(config, layers, mount, exit_layer):
+    _keys(config, ("mount", "exit", "overrides"), "antipads")
+    sizes = dict.fromkeys(layers, config["exit"])
+    sizes[mount] = config["mount"]
+    eligible = [layer for layer in layers if layer not in (mount, exit_layer)]
+    sizes.update(_layer_overrides(config["overrides"], eligible, "antipad"))
+    return sizes
+
+
 def _generate(recipe):
     _keys(recipe, ["schema", "generator", "units", "dependencies", "parameters"], "recipe")
     if recipe.get("schema") != RECIPE_SCHEMA or recipe.get("generator") != {"id": "gppo-rf-transition", "version": VERSION}:
@@ -309,22 +355,20 @@ def _generate(recipe):
     _validate_part(part)
     params = recipe["parameters"]
     _keys(params, default_recipe()["parameters"], "parameters")
-    layers = params["stackup"]
-    if not isinstance(layers, list) or len(layers) not in range(2, 33, 2):
-        raise RFError("stackup requires an even 2–32 copper layers")
-    if layers != copper_layer_names(len(layers)):
-        raise RFError("stackup must enumerate actual KiCad copper layers in top-to-bottom order")
+    layers = copper_layers(params["copper_layer_count"])
     signal_layer = params["signal_layer"]
-    if signal_layer not in layers:
-        raise RFError("signal layer is absent from stackup")
+    if not _is_layer(signal_layer, layers):
+        raise RFError("exit layer must be a physical copper layer number in the stackup")
     # Depth order runs from the mount layer towards the far side of the board.
     order = layers if part["side"] == "front" else layers[::-1]
     mount_layer = order[0]
     exit_depth = order.index(signal_layer)
     if signal_layer in (layers[0], layers[-1]):
-        raise RFError(f"exit layer {signal_layer} is an outer layer; routing on outer layers "
+        raise RFError(f"exit layer L{signal_layer} is an outer layer; routing on outer layers "
                       "is never allowed, so the exit layer must be an inner layer")
     pth = part["mount"] == "PTH"
+    opposite = order[-1] if pth else None
+    antipad_layers = layers if pth else sorted(order[:exit_depth + 1])
     annulus = part["ground_annulus"]
     ring = params["ground_ring"]
     _keys(ring, ["radius", "start_deg", "end_deg", "count"], "ground ring")
@@ -341,7 +385,7 @@ def _generate(recipe):
 
     def pair(depth):
         """The adjacent layer pair at a depth, in top-to-bottom stack order."""
-        return sorted(order[depth:depth + 2], key=layers.index)
+        return sorted(order[depth:depth + 2])
 
     def at(angle):
         return [round(radius * math.cos(math.radians(angle)), 12),
@@ -373,34 +417,28 @@ def _generate(recipe):
             for layer in via["layers"]:
                 base[layer] = max(base.get(layer, 0), via["diameter"])
         warnings += _annular_warning("signal via", config["diameter"], config["drill"], "microvia")
-    antipad_layers = layers if pth else sorted(order[:exit_depth + 1], key=layers.index)
-
-    tuned = params["tuned_signal_copper"]
-    if set(tuned) != set(layers):
-        raise RFError("explicit tuned diameter or null omission required on every copper layer")
-    for layer in layers:
-        diameter = tuned[layer]
+    tuned = _signal_diameters(params["signal_pads"], antipad_layers, mount_layer, signal_layer, opposite)
+    for layer in antipad_layers:
+        diameter = tuned.get(layer)
         if diameter is None:
             continue  # Omission applies to generated enlargement, never base geometry.
-        number(diameter, f"tuned signal copper {layer}", True)
-        if layer not in antipad_layers:
-            raise RFError(f"{layer}: signal copper is not allowed beyond the exit layer, where no antipad exists")
+        number(diameter, f"tuned signal copper L{layer}", True)
         if diameter < base.get(layer, 0):
-            raise RFError(f"{layer}: tuned copper cannot shrink the approved base/via minimum")
-        if layer in hole:
-            if diameter <= hole[layer]:
-                raise RFError(f"{layer}: tuned copper must exceed the plated signal hole")
+            raise RFError(f"L{layer}: tuned copper cannot shrink the approved base/via minimum")
+        if layer in hole and diameter <= hole[layer]:
+            raise RFError(f"L{layer}: tuned copper must exceed the plated signal hole")
+        if diameter == base.get(layer):
+            continue
         # A tuning disc is measured against the hole it surrounds on its
         # layer: the pin's barrel, or the signal microvia.
         if pth:
-            warnings += _annular_warning(f"signal copper {layer}", diameter, part["signal_drill"], "drilled")
+            warnings += _annular_warning(f"signal copper L{layer}", diameter, part["signal_drill"], "drilled")
         else:
-            warnings += _annular_warning(f"signal copper {layer}", diameter,
+            warnings += _annular_warning(f"signal copper L{layer}", diameter,
                                          params["signal_via"]["drill"], "microvia")
-        if diameter > base.get(layer, 0):
-            objects.append({"id": f"signal-copper-{layer}", "type": "copper", "shape": "circle",
-                            "purpose": "signal-overlay", "net": "signal", "at": [0, 0],
-                            "layer": layer, "diameter": diameter})
+        objects.append({"id": f"signal-copper-{layer}", "type": "copper", "shape": "circle",
+                        "purpose": "signal-overlay", "net": "signal", "at": [0, 0],
+                        "layer": layer, "diameter": diameter})
 
     # Ground via ring. lands[layer] maps a position name to (angle, centre)
     # for every ground land on that layer.
@@ -438,55 +476,33 @@ def _generate(recipe):
         raise RFError("ground via type must be through or microvia")
     ground_hole = "microvia" if ground["via_type"] == "microvia" else "drilled"
     warnings += _annular_warning("ground via", ground["diameter"], ground["drill"], ground_hole)
-    ground_copper = params["tuned_ground_copper"]
-    if any(layer not in layers for layer in ground_copper):
-        raise RFError("ground tuned copper names a nonexistent layer")
-    for layer in sorted(lands, key=layers.index):
-        size = ground["diameter"]
-        diameter = ground_copper.get(layer)
-        if diameter is not None:
-            if number(diameter, "ground tuned copper", True) < size:
-                raise RFError("ground enlargement cannot shrink minimum via copper")
-            warnings += _annular_warning(f"ground copper {layer}", diameter, ground["drill"], ground_hole)
-            if diameter > size:
-                size = diameter
-                for name, (_angle, center) in lands[layer].items():
-                    objects.append({"id": f"ground-copper-{name}-{layer}", "type": "copper",
-                                    "shape": "circle", "purpose": "ground-overlay", "net": "ground",
-                                    "at": center, "layer": layer, "diameter": diameter})
+    for layer in sorted(lands):
         # Lands may be tangent, never overlapping, on every layer where they
         # coexist. A staggered ring has both sets on its shared layers. All
         # centres lie on one circle, so angular neighbours are the closest.
         ordered = sorted(lands[layer].values())
         if len(ordered) > 1 and any(
-                math.dist(ordered[i][1], ordered[(i + 1) % len(ordered)][1]) < size - 1e-9
+                math.dist(ordered[i][1], ordered[(i + 1) % len(ordered)][1]) < ground["diameter"] - 1e-9
                 for i in range(len(ordered))):
-            raise RFError(f"{layer}: ground via lands overlap; change the recipe explicitly")
-    for layer, diameter in ground_copper.items():
-        if diameter is not None and layer not in lands:
-            raise RFError(f"{layer}: ground overlay requires a ground via land on that layer")
+            raise RFError(f"L{layer}: ground via lands overlap; change the recipe explicitly")
 
     # The corridor runs from the signal centre to the trace end and stops there.
     corridor = [0, radius, width / 2 + gap]
     validate_ground_corridor(objects, layers, signal_layer, corridor)
-    antipads = params["antipads"]
-    if set(antipads) != set(antipad_layers):
-        raise RFError("antipads are required on exactly these layers: " + ", ".join(antipad_layers) +
-                      (" (every layer for a through-hole pin)" if pth else
-                       " (mount layer to exit layer for an SMD pin)"))
+    antipads = _antipad_diameters(params["antipads"], antipad_layers, mount_layer, signal_layer)
     for layer in antipad_layers:
         diameter = antipads[layer]
-        number(diameter, f"antipad {layer}", True)
-        signal_size = max(base.get(layer, 0), hole.get(layer, 0), tuned[layer] or 0)
+        number(diameter, f"antipad L{layer}", True)
+        signal_size = max(base.get(layer, 0), hole.get(layer, 0), tuned.get(layer) or 0)
         if diameter < signal_size + 2 * gap:
-            raise RFError(f"{layer}: antipad must include signal copper and configured ground-pour gap")
+            raise RFError(f"L{layer}: antipad must include signal copper and configured ground-pour gap")
         if layer == mount_layer and signal_size + 2 * gap > annulus["inner_diameter"] + 2e-9:
-            raise RFError(f"{layer}: signal copper or required gap reaches the footprint ground pad")
+            raise RFError(f"L{layer}: signal copper or required gap reaches the footprint ground pad")
         for obj in objects:
             if obj["net"] == "ground" and obj["type"] in ("via", "copper"):
                 present = via_layers(obj, layers) if obj["type"] == "via" else [obj["layer"]]
                 if layer in present and math.hypot(*obj["at"]) - obj["diameter"] / 2 < diameter / 2 - 1e-9:
-                    raise RFError(f"{obj['id']}: ground copper intrudes on {layer} antipad")
+                    raise RFError(f"{obj['id']}: ground copper intrudes on L{layer} antipad")
         objects.append({"id": f"antipad-{layer}", "type": "keepout", "net": "ground",
                         "shape": "polygon", "layers": [layer], "purpose": "antipad",
                         "points": _circle_points([0, 0], diameter / 2),
@@ -528,6 +544,7 @@ def _generate(recipe):
                "anchors": {"signal": [0, 0], "exit_direction_deg": 0,
                            "handoff": [radius, 0]},
                "net_roles": ["signal", "ground"],
+               "pin_roles": {"signal": part["signal_pad"], "ground": part["ground_pad"]},
                "layer_roles": {"mount": mount_layer, "signal": signal_layer},
                "default_clock_deg": clock, "objects": objects}
     return payload, warnings
@@ -559,7 +576,7 @@ def make_artifact(recipe, name):
                 "recipe": deepcopy(recipe), "payload": payload,
                 "compatibility": {"part_id": part["part_id"], "part_sha256": part["sha256"],
                                   "mount": part["mount"], "side": part["side"],
-                                  "copper_layer_count": len(params["stackup"])},
+                                  "copper_layer_count": params["copper_layer_count"]},
                 "required_capabilities": sorted(caps)}
     artifact["hashes"] = {"payload": digest(payload), "recipe": digest(recipe),
                           "artifact": digest(artifact)}
@@ -579,9 +596,17 @@ def _validate_saved_payload(artifact):
     if payload.get("net_roles") != ["signal", "ground"] or not isinstance(anchors, dict) or set(anchors) != {"signal", "exit_direction_deg", "handoff"} or anchors["signal"] != [0, 0] or anchors["exit_direction_deg"] != 0:
         raise RFError("unsupported RF anchors or net roles")
     handoff = _point(anchors["handoff"], "handoff")
-    layers = copper_layer_names(artifact["compatibility"]["copper_layer_count"])
-    if set(payload["layer_roles"]) != {"mount", "signal"} or any(value not in layers for value in payload["layer_roles"].values()):
-        raise RFError("saved layer role is absent from stackup")
+    _validate_pin_roles(payload.get("pin_roles"))
+    compatibility = artifact["compatibility"]
+    layers = copper_layers(compatibility["copper_layer_count"])
+    roles = payload.get("layer_roles")
+    side = compatibility["side"]
+    if side not in ("front", "back") or compatibility["mount"] not in ("SMD", "PTH"):
+        raise RFError("unsupported mount type or side")
+    mount = layers[0] if side == "front" else layers[-1]
+    if (not isinstance(roles, dict) or set(roles) != {"mount", "signal"} or
+            not _is_layer(roles["mount"], [mount]) or not _is_layer(roles["signal"], layers[1:-1])):
+        raise RFError("saved layer roles require the physical mount and inner exit layer")
     traces = [obj for obj in payload["objects"] if obj.get("type") == "track"]
     if len(traces) != 1 or traces[0].get("id") != "exit-trace":
         raise RFError("a saved transition carries exactly one exit trace")
@@ -597,15 +622,18 @@ def _validate_saved_payload(artifact):
             _point(obj["at"])
             via_layers(obj, layers)
         elif obj.get("type") == "copper":
-            if obj.get("shape") != "circle" or obj.get("layer") not in layers:
+            if (obj.get("shape") != "circle" or not _is_layer(obj.get("layer"), layers) or
+                    (obj.get("purpose"), obj["net"]) not in
+                    (("signal-overlay", "signal"), ("ground-disc", "ground"))):
                 raise RFError("unsupported saved copper geometry")
             _point(obj["at"])
             number(obj["diameter"], "copper diameter", True)
         elif obj.get("type") == "keepout":
             if obj.get("shape") != "polygon" or obj.get("prohibit") != ["copperpour"]:
                 raise RFError("unsupported keepout semantics")
-            if not obj.get("layers") or any(layer not in layers for layer in obj["layers"]):
-                raise RFError("saved keepout names nonexistent layers")
+            span = obj.get("layers")
+            if not isinstance(span, list) or not span or any(not _is_layer(layer, layers) for layer in span):
+                raise RFError("saved keepout requires physical copper layer numbers")
             points = obj.get("points")
             if not isinstance(points, list) or not 3 <= len(points) <= 10000:
                 raise RFError("keepout requires 3–10000 polygon vertices")
@@ -615,7 +643,7 @@ def _validate_saved_payload(artifact):
             if abs(area) < 1e-12:
                 raise RFError("keepout polygon has no area")
         elif obj.get("type") == "track":
-            if obj["net"] != "signal" or obj.get("layer") != payload["layer_roles"]["signal"]:
+            if obj["net"] != "signal" or not _is_layer(obj.get("layer"), [roles["signal"]]):
                 raise RFError("the exit trace must be signal copper on the exit layer")
             number(obj["width"], "exit trace width", True)
             if _point(obj["start"], "exit trace start") != [0, 0] or _point(obj["end"], "exit trace end") != handoff:
@@ -740,5 +768,5 @@ def capability_report(version):
             "limitations": ["No impedance, electromagnetic or manufacturing qualification",
                             "Every via is copper plated shut; drill and aspect-ratio feasibility is not checked",
                             "Circular centered signal lands; through-hole pads must remove unused layers and keep start and end",
-                            "No back-mount mirroring, dogbone or jog launches, or base-footprint edits",
+                            "Straight exit traces only",
                             "Native copper connectivity and fabrication require project review"]}

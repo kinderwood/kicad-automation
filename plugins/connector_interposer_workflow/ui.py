@@ -4442,8 +4442,8 @@ class WorkflowDialog(wx.Dialog):
         panel.GetSizer().Add(self.transition_summary, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 8)
         self.transition_list = wx.ListCtrl(panel, style=wx.LC_REPORT | wx.LC_SINGLE_SEL, size=(-1, 210))
         for column, (heading, width) in enumerate((
-            ('Status', 105), ('Netclass', 110), ('KiCad layer', 110),
-            ('Connector footprint', 280), ('Locations', 80), ('Approved transition', 250),
+            ('Status', 105), ('Netclass', 110), ('KiCad layer', 110), ('Side', 65),
+            ('Connector footprint', 260), ('Locations', 80), ('Approved transition', 230),
         )):
             self.transition_list.InsertColumn(column, heading, width=width)
         self.transition_list.Bind(wx.EVT_LIST_ITEM_SELECTED, self.select_rf_transition)
@@ -4475,7 +4475,7 @@ class WorkflowDialog(wx.Dialog):
         if not requirement.get('assignment', {}).get('path'):
             return 'Not assigned', 'Optional'
         if (not requirement['layer'] or not requirement['footprint'] or
-                len(requirement['part_sha256s']) != 1 or len(requirement['sides']) != 1):
+                len(requirement['part_sha256s']) != 1):
             return 'Blocked', 'Requirement inputs are incomplete or inconsistent'
         try:
             artifact = self.controller.validate_rf_transition(requirement)
@@ -4500,7 +4500,8 @@ class WorkflowDialog(wx.Dialog):
                 ready += 1
             elif state == 'Blocked':
                 blocked += 1
-            haystack = ' '.join((requirement['netclass'], requirement['layer'],
+            side = 'Front' if requirement['side'] == 'F' else 'Back'
+            haystack = ' '.join((requirement['netclass'], requirement['layer'], side,
                                  requirement['footprint'], ' '.join(requirement['locations']))).casefold()
             if query and query not in haystack:
                 continue
@@ -4510,7 +4511,7 @@ class WorkflowDialog(wx.Dialog):
             label = assignment.get('name') or detail
             row = self.transition_list.InsertItem(self.transition_list.GetItemCount(), state)
             for column, value in enumerate((
-                requirement['netclass'], requirement['layer'] or 'Unmapped',
+                requirement['netclass'], requirement['layer'] or 'Unmapped', side,
                 requirement['footprint'] or 'Unassigned', len(requirement['locations']), label,
             ), 1):
                 self.transition_list.SetItem(row, column, str(value))
@@ -4550,9 +4551,10 @@ class WorkflowDialog(wx.Dialog):
             self._show_rf_transition_detail(self.current_transition_requirement)
 
     def _show_rf_transition_detail(self, requirement):
+        side = 'Front' if requirement['side'] == 'F' else 'Back'
         self.transition_detail.SetLabel(
             f'{requirement["netclass"]} · {requirement["layer"] or "Unmapped"} · '
-            f'{requirement["footprint"] or "Unassigned"}\n'
+            f'{requirement["footprint"] or "Unassigned"} · {side}\n'
             f'Locations: {", ".join(requirement["locations"])}'
         )
         compatible = []

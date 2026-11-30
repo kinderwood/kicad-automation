@@ -41,32 +41,35 @@ the name within the shell is open. Library identity is the name, with no
 draft, revision or lineage records. Transitions serve any netclass. An
 impedance field is deferred.
 
-The shipped wx dialog exposes the full declarative recipe as JSON. It asks
-for the pad roles at each source selection, displays a layer-filtered preview
-after validation and enables saving for the validated name and recipe.
-Editing either clears the preview and disables saving. Opening verifies the
-saved payload and revalidates the loaded form. When the current recipe's
-source was selected directly, saving rechecks its pinned hash. The dialog
-saves library artifacts only.
+The wx dialog exposes the recipe parameters as JSON beside a layer-filtered
+plan preview. Connector selection and mounting side remain visible. The
+optional **Pinout** tab owns the pad mapping. Source inspection runs on
+selection and as the pad mapping is edited. A blocking connector finding
+keeps the selected source and entered values and links to its control.
+Changing the source, side, pinout, parameters or name clears the preview
+and requires revalidation before saving. Opening verifies the saved payload
+and revalidates the loaded form. When the current recipe's source was
+selected directly, saving rechecks its pinned hash. Save an opened
+transition under a new name to duplicate it.
 
 ### Starting recipe
 
-Use mils for PCB dimensions at the input boundary and the source part's
-native units for part dimensions. Geometry and storage use millimetres,
-with one exact conversion at the boundary.
+The starting values are specified in mils and converted once to the recipe's
+millimetres. The JSON parameter editor uses millimetres. KiCad reports the
+source part's geometry in its native units for inspection.
 
 The current generator uses these example dimensions.
 
 | Setting | Starting value |
 |---|---|
-| Layers and exit | Four copper layers, exit on `In2.Cu` |
+| Layers and exit | Four copper layers, exit on physical L3 |
 | SMD signal microvias | 5 mil (0.127 mm) drill, 10 mil (0.254 mm) pad |
 | Ground vias | Stacked microvias with the same drill and pad, centered on the annular ground pad's mid-radius |
 | Ground arc | 11 positions from 30° to 330°, spaced by 30° |
 | Trace and ground-pour gap | 10 mil (0.254 mm) trace and 8 mil (0.2032 mm) gap |
-| Antipads | 43 mil (1.0922 mm) on each required layer |
-| Signal tuning | 25 mil (0.635 mm) on the exit layer and, for SMD, 21 mil (0.5334 mm) on physical L2 |
-| Ground tuning and clock | No ground overlays and 0° |
+| Antipads | 43 mil (1.0922 mm) for mount and exit, with all other required layers taking the exit value |
+| Signal tuning | 25 mil (0.635 mm) on the exit layer. The mount, other inner layers and opposite outer PTH land retain the source or via geometry |
+| Clock | 0° |
 
 For the example GPPO the ground ring radius is 43.75 mil (1.11125 mm).
 The first land clears the exit corridor by 0.098 mm (3.9 mil), requiring
@@ -77,13 +80,13 @@ microvia annular ring meets the warning threshold exactly.
 ## Artifact boundary
 
 The Designer writes the `gppo.artifact/3.0` envelope. Supported consumers read
-the `3.x` envelope with a `gppo.rf/2.0` payload. The envelope fields are
+the `3.x` envelope with a `gppo.rf/3.0` payload. The envelope fields are
 `schema`, `name`, `kind` (`rf-transition`), `payload_schema`, `recipe`,
 `payload`, `compatibility`, `required_capabilities` and `hashes`.
 `compatibility` contains `part_id`, `part_sha256`, `mount`, `side` and
 `copper_layer_count`. The exit layer is `payload.layer_roles.signal`.
 
-The `gppo.rf-recipe/4.0` recipe pins generator identity and version, units,
+The `gppo.rf-recipe/5.0` recipe pins generator identity and version, units,
 parameters and the inspected source descriptor. Source inspection is
 independent of stackup. Reopening requires a known generator and recipe
 schema and exact payload regeneration. Placement uses the validated saved
@@ -99,15 +102,19 @@ explicit stackup order, so sorting JSON keys preserves object-list order.
 Hashes verify integrity. Approval comes from the librarian's source selection.
 
 Payload geometry uses millimetres and `x-right-y-up-ccw`. `net_roles` are
-`signal` and `ground`. `layer_roles` are the literal KiCad `mount` and `signal`
-layers. The anchors are `signal` at `[0, 0]`, `exit_direction_deg` at `0` and
+`signal` and `ground`. `pin_roles` maps those roles to the inspected source
+pad identifiers. `layer_roles` records the physical `mount` and `signal`
+layer numbers. Every payload and recipe layer reference is an integer,
+numbered from 1 at the top to N at the bottom on either mounting side. Via
+spans record the two endpoints in ascending physical order. The anchors
+are `signal` at `[0, 0]`, `exit_direction_deg` at `0` and
 `handoff` at the trace end. `default_clock_deg` is a separate default pose.
 Objects use stable local IDs.
 
 | Object `type` | Fields and constraints |
 |---|---|
 | `via` | `id`, `net`, `at`, `layers`, `diameter`, `drill`, `via_type` (`through` or `microvia`), `fill` (`copper`) |
-| `copper` | `id`, `net`, `shape` (`circle`), `at`, `layer`, `diameter`, `purpose` (`signal-overlay`, `ground-overlay` or `ground-disc`) |
+| `copper` | `id`, `net`, `shape` (`circle`), `at`, `layer`, `diameter`, `purpose` (`signal-overlay` or `ground-disc`) |
 | `keepout` | `id`, `net`, `shape` (`polygon`), `layers`, `points`, `prohibit` (`["copperpour"]`), `purpose` (`antipad` or `exit-corridor`), plus `tolerance_mm` for an antipad |
 | `track` | Exactly one, with `id` `exit-trace`, `net` `signal`, `layer`, `width`, `start` at `[0, 0]` and `end` at the handoff |
 
@@ -125,8 +132,9 @@ instances and their UUIDs.
 
 ## Implementation interfaces
 
-- `model.py` has no KiCad or Workflow imports. `default_recipe(part)`
-  constructs the starting recipe and `ground_ring_default_radius(part)`
+- `model.py` has no KiCad or Workflow imports.
+  `default_recipe(part, copper_layer_count=4, signal_layer=3)` constructs the
+  starting recipe and `ground_ring_default_radius(part)`
   returns the via-in-pad radius. `review_recipe(recipe)` returns
   `{"payload": …, "warnings": […]}` or raises `RFError` at the first blocking
   finding. `generate_payload` and `recipe_warnings` expose the corresponding
@@ -137,7 +145,7 @@ instances and their UUIDs.
   approved=False)` uses pcbnew for pad geometry and data-only S-expression
   inspection for the exact annular custom primitive, whose shared-pointer
   vector the binding cannot reliably iterate. It pins the source hash,
-  identity and filename together with approval, mount, side, pad roles,
+  identity and filename together with approval, mount, selected side, pad roles,
   signal geometry, ground annulus diameters and solid ground zone connection.
 - `make_artifact(recipe, name)`, `load_artifact(path, reopen=False)`,
   `artifact_path(directory, name)` and

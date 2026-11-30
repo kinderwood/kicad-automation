@@ -73,8 +73,9 @@ a through-hole pin starts with the bare barrel. A microvia stack keeps its
 required via lands. A designer can specify a uniform tuning diameter for
 the other inner layers within the signal span or customize individual layers.
 
-Set the mount antipad separately. Inner layers that require an antipad start
-with the exit antipad diameter. All these settings are editable.
+Set the mount antipad separately. The exit, all other inner layers that
+require an antipad, and the opposite outer face of a through-hole pin
+share the same starting antipad diameter. All these settings are editable.
 
 ### Ground via ring
 
@@ -138,8 +139,8 @@ handoff definition.
 
 Exclude copper pours from the rectangular corridor between the signal
 centre and the trace end. The corridor width is the trace width plus
-one ground-pour gap on either side. Ground lands, drilled barrels and
-overlays on the exit layer must stay outside the corridor. Tangency is
+one ground-pour gap on either side. Ground lands and drilled barrels
+on the exit layer must stay outside the corridor. Tangency is
 accepted with a contact tolerance of 1e-9 mm.
 
 ### Annular ring warning
@@ -189,12 +190,3 @@ These behaviors were verified on a six-layer board with KiCad 10.0.8.
   separate `…-filling-<span>.gbr` files, ODB++ uses `filling_…` layers and
   IPC-2581 uses `HOLEFILL` layers. Excellon drill and copper Gerber files omit
   fill.
-
-## Open questions
-
-| Agreed requirement | Current behavior |
-|---|---|
-| Ground via land sizes come from the via padstack on every layer. | The Designer still accepts separate per-layer enlargements through `tuned_ground_copper`. |
-| Pin mapping defaults to 1 and 2, with overrides in **Pinout**. The same footprint supports front and back mounting. | The Designer prompts for both roles and side on every selection and requires a back-authored footprint for back mounting. |
-| The Designer saves physical layer numbers. Workflow resolves them on the selected board. | The Designer saves KiCad layer names and Workflow compares the exit by name. |
-| Starting pad and antipad sizes follow the layer roles above. | The generator presets a 21 mil SMD signal land on physical L2 and initializes SMD antipads from the top for both mounting sides. |

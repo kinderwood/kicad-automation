@@ -13,7 +13,7 @@ from unittest import mock
 
 def artifact_fixture(part_sha256="a"*64):
     artifact = {"schema": "gppo.artifact/3.0", "name": "approved-sample",
-                "kind": "rf-transition", "payload_schema": "gppo.rf/2.0", "recipe": {"opaque": "never execute"},
+                "kind": "rf-transition", "payload_schema": "gppo.rf/3.0", "recipe": {"opaque": "never execute"},
                 "compatibility": {"part_id": "Approved:GPPO", "part_sha256": part_sha256,
                                   "mount": "SMD", "side": "front",
                                   "copper_layer_count": 4},
@@ -21,20 +21,21 @@ def artifact_fixture(part_sha256="a"*64):
                                           "native-tracks", "filled-vias"],
                 "payload": {"units": "mm", "coordinates": "x-right-y-up-ccw",
                             "net_roles": ["signal", "ground"],
+                            "pin_roles": {"signal": "1", "ground": "2"},
                             "anchors": {"signal": [0, 0], "exit_direction_deg": 0, "handoff": [2, 0]},
-                            "layer_roles": {"mount": "F.Cu", "signal": "In2.Cu"}, "objects": [
+                            "layer_roles": {"mount": 1, "signal": 3}, "objects": [
                     {"id": "signal-via", "type": "via", "net": "signal", "at": [0, 0], "diameter": .6,
-                     "drill": .3, "via_type": "microvia", "layers": ["F.Cu", "In1.Cu"], "fill": "copper"},
+                     "drill": .3, "via_type": "microvia", "layers": [1, 2], "fill": "copper"},
                     {"id": "signal-via-2", "type": "via", "net": "signal", "at": [0, 0], "diameter": .6,
-                     "drill": .3, "via_type": "microvia", "layers": ["In1.Cu", "In2.Cu"], "fill": "copper"},
+                     "drill": .3, "via_type": "microvia", "layers": [2, 3], "fill": "copper"},
                     {"id": "signal-land", "type": "copper", "shape": "circle", "net": "signal",
-                     "at": [0, 0], "diameter": .8, "layer": "F.Cu"},
+                     "purpose": "signal-overlay", "at": [0, 0], "diameter": .8, "layer": 1},
                     {"id": "ground-disc", "type": "copper", "shape": "circle", "purpose": "ground-disc",
-                     "net": "ground", "at": [0, 0], "diameter": 3, "layer": "B.Cu"},
-                    {"id": "exit-trace", "type": "track", "net": "signal", "layer": "In2.Cu",
+                     "net": "ground", "at": [0, 0], "diameter": 3, "layer": 4},
+                    {"id": "exit-trace", "type": "track", "net": "signal", "layer": 3,
                      "width": .25, "start": [0, 0], "end": [2, 0]},
                     {"id": "exclusion", "type": "keepout", "shape": "polygon", "net": "ground",
-                     "layers": ["In2.Cu"], "points": [[0, -.2], [2, -.2], [2, .2], [0, .2]], "prohibit": ["copperpour"]}]}}
+                     "layers": [3], "points": [[0, -.2], [2, -.2], [2, .2], [0, .2]], "prohibit": ["copperpour"]}]}}
     return rehash(artifact)
 
 
@@ -102,9 +103,9 @@ class ArtifactTests(unittest.TestCase):
             elif change == "primitive":
                 via["type"] = "pad"
             elif change == "microvia":
-                via["layers"] = ["F.Cu", "In2.Cu"]
+                via["layers"] = [1, 3]
             elif change == "blind":
-                via.update(via_type="blind_buried", layers=["F.Cu", "In2.Cu"])
+                via.update(via_type="blind_buried", layers=[1, 3])
             elif change == "unfilled":
                 del via["fill"]
             elif change == "treatment":
@@ -112,7 +113,7 @@ class ArtifactTests(unittest.TestCase):
             elif change == "old-envelope":
                 artifact["schema"] = "gppo.artifact/2.0"
             else:
-                artifact["payload_schema"] = "gppo.rf/1.0"
+                artifact["payload_schema"] = "gppo.rf/2.0"
             rehash(artifact)
             with self.subTest(change=change), self.assertRaises(ArtifactError):
                 validate_artifact(artifact, layers=["F.Cu", "In1.Cu", "In2.Cu", "B.Cu"])
@@ -131,7 +132,7 @@ class ArtifactTests(unittest.TestCase):
             elif change == "two-traces":
                 payload["objects"].append(dict(trace, id="second"))
             elif change == "wrong-layer":
-                trace["layer"] = "In1.Cu"
+                trace["layer"] = 2
             elif change == "ground-trace":
                 trace["net"] = "ground"
             elif change == "short-trace":
@@ -143,7 +144,7 @@ class ArtifactTests(unittest.TestCase):
             elif change == "no-disc":
                 payload["objects"].remove(disc)
             elif change == "disc-layer":
-                disc["layer"] = "In1.Cu"
+                disc["layer"] = 2
             else:
                 disc["net"] = "signal"
             rehash(artifact)
@@ -204,18 +205,40 @@ class ArtifactTests(unittest.TestCase):
             with self.subTest(mode=mode), self.assertRaises(ArtifactError):
                 validate_artifact(artifact)
 
+    def test_only_physical_integer_layer_refs_and_explicit_pin_roles(self):
+        for value in ("In2.Cu", 3.0, True, 0, 5):
+            for field in ("mount", "track", "via", "copper", "keepout"):
+                artifact = artifact_fixture()
+                payload = artifact["payload"]
+                if field == "mount":
+                    payload["layer_roles"][field] = value
+                else:
+                    item = next(item for item in payload["objects"] if item["type"] == field)
+                    if "layers" in item:
+                        item["layers"][0] = value
+                    else:
+                        item["layer"] = value
+                with self.subTest(field=field, value=value), self.assertRaises(ArtifactError):
+                    validate_artifact(rehash(artifact))
+        for roles in ({"signal": "", "ground": "2"}, {"signal": "2", "ground": "2"},
+                      {"signal": 1, "ground": "2"}, {"signal": "1"}):
+            artifact = artifact_fixture()
+            artifact["payload"]["pin_roles"] = roles
+            with self.subTest(roles=roles), self.assertRaisesRegex(ArtifactError, "pin numbers"):
+                validate_artifact(rehash(artifact))
+
     def test_tangency_intrusion_and_layer_specific_stack(self):
         for mode in ("tangent", "intrusion", "above-signal"):
             artifact = artifact_fixture()
             area = artifact["payload"]["objects"][-1]
             area["purpose"] = "exit-corridor"
             ground = {"id": "ground", "type": "via", "net": "ground", "at": [1, .5],
-                      "diameter": .6, "drill": .3, "via_type": "through", "layers": ["F.Cu", "B.Cu"],
+                      "diameter": .6, "drill": .3, "via_type": "through", "layers": [1, 4],
                       "fill": "copper"}
             if mode == "intrusion":
                 ground["at"][1] -= .01
             elif mode == "above-signal":
-                ground.update(at=[1, 0], via_type="microvia", layers=["F.Cu", "In1.Cu"])
+                ground.update(at=[1, 0], via_type="microvia", layers=[1, 2])
             artifact["payload"]["objects"].append(ground)
             rehash(artifact)
             if mode == "intrusion":

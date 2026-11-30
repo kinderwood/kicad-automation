@@ -14,7 +14,7 @@ integration and packaged-load matrix exercises the two endpoints.
 |---|---|---|
 | KiCad Python and CLI suite | Pass | Pass |
 | PCM package loading in the real KiCad runtime | All three packages passed | All three packages passed |
-| Native wx dialog under Adwaita light and dark | See the optional GUI gate | Pass |
+| Native wx dialog under Adwaita light and dark | Pass | Pass |
 | Launch Workflow from the native PCB Editor menu and run Review | Unconfirmed | Pass |
 
 The endpoint gate skips display-dependent checks in headless runs. Its

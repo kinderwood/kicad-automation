@@ -38,7 +38,7 @@ ABOUT = {
                              'and for each connector. The footprint list only offers '
                              'parts that fit the symbol.',
     'RF transitions': 'Optionally attach an approved RF transition to each combination '
-                      'of netclass, layer and connector footprint. Unassigned '
+                      'of netclass, layer, connector footprint and mounting side. Unassigned '
                       'combinations do not block Review.',
     'Define RF gangs': "Describe how each RF connector gang's positions are arranged "
                        'and numbered. Pick a gang, set its rows and pitch, then check '

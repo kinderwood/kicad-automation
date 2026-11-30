@@ -105,8 +105,7 @@ class ConnectorInterposerArtifactContractTests(unittest.TestCase):
                 "pads": {"1": row.signal, "2": "GND"},
                 "netclass": row.netclass, "signal_layer": LAYER_MAP[row.layer],
                 "rf": {"artifact": artifact,
-                       "nets": {"signal": row.signal, "ground": "GND"},
-                       "clock": 0 if row.connector == "J101" else 180},
+                       "nets": {"signal": row.signal, "ground": "GND"}},
             }
         fp = p.FootprintLoad(str(INTERPOSER.parent), INTERPOSER.stem)
         pads = {pad.GetNumber(): "GND" for pad in fp.Pads() if pad.GetNumber()}
@@ -146,7 +145,7 @@ class ConnectorInterposerArtifactContractTests(unittest.TestCase):
                 actual = native[registry["objects"][obj["id"]]]
                 self.assertEqual(uuid_of(actual.GetParentGroup()), registry["group"])
                 self.assertTrue(actual.IsLocked(), obj["id"])
-                angle = math.radians(spec["rf"]["clock"])
+                angle = math.radians(spec["pose"][2])
 
                 def placed(point):
                     x, y = point
@@ -168,7 +167,7 @@ class ConnectorInterposerArtifactContractTests(unittest.TestCase):
                         self.assertEqual(p.Version(), "10.0.0")
                     self.assertEqual(actual.GetViaType(), getattr(p, "VIATYPE_MICROVIA", 1))
                     self.assertEqual([actual.TopLayer(), actual.BottomLayer()],
-                                     [board.GetLayerID(name) for name in obj["layers"]])
+                                     [board.GetLayerID(LAYERS[number - 1]) for number in obj["layers"]])
                     self.assertEqual(actual.GetWidth(p.F_Cu), p.FromMM(0.254))
                     self.assertEqual([actual.GetPosition().x, actual.GetPosition().y], placed(obj["at"]))
                     self.assertEqual(actual.GetDrillValue(), p.FromMM(obj["drill"]))
@@ -180,7 +179,12 @@ class ConnectorInterposerArtifactContractTests(unittest.TestCase):
                     self.assertTrue(actual.GetIsRuleArea())
                     self.assertFalse(actual.GetDoNotAllowTracks())
                     self.assertFalse(actual.GetDoNotAllowVias())
-                    self.assertEqual(actual.Outline().COutline(0).PointCount(), len(obj["points"]))
+                    self.assertEqual([number for number, name in enumerate(LAYERS, 1)
+                                      if actual.GetLayerSet().Contains(board.GetLayerID(name))], obj["layers"])
+                    polygon = actual.Outline().COutline(0)
+                    self.assertEqual([[polygon.CPoint(i).x, polygon.CPoint(i).y]
+                                      for i in range(polygon.PointCount())],
+                                     [placed(point) for point in obj["points"]])
         for path, expected in self.source_hashes.items():
             self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), expected)
         return board
@@ -207,8 +211,8 @@ class ConnectorInterposerArtifactContractTests(unittest.TestCase):
                          ["README.md", "RF-L2.gppo-rf.json", "RF-L3.gppo-rf.json"])
         self.assertEqual([(row["name"], row["connector"], row["pin_type"], row["copper_layer_count"],
                            row["exit_layer"], row["error"]) for row in list_library(DEMO / "library" / "rf")],
-                         [("RF-L2", "Example:" + SOURCE.stem, "through-hole", 4, "In1.Cu", None),
-                          ("RF-L3", "Example:" + SOURCE.stem, "through-hole", 4, "In2.Cu", None)])
+                         [("RF-L2", "Example:" + SOURCE.stem, "through-hole", 4, 2, None),
+                          ("RF-L3", "Example:" + SOURCE.stem, "through-hole", 4, 3, None)])
         desired = self.desired("A")
         result = self.backend.apply(self.backend.preview(self.board, desired), self.root / "A")
         self.assert_native_contract(result, desired)

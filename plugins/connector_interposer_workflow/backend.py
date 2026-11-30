@@ -9,6 +9,7 @@ import copy
 import hashlib
 import json
 import math
+import re
 import shutil
 import tempfile
 import uuid
@@ -195,11 +196,13 @@ class NativeBackend:
             import pcbnew as pcbnew_module
         self.p = pcbnew_module
 
-    def copper_layers(self, board):
+    def _copper_layer_ids(self, board):
         p = self.p
         count = board.GetCopperLayerCount()
-        return [board.GetLayerName(p.F_Cu)] + [board.GetLayerName(getattr(p, "In%d_Cu" % i))
-                for i in range(1, count - 1)] + [board.GetLayerName(p.B_Cu)]
+        return (p.F_Cu, *(getattr(p, f"In{i}_Cu") for i in range(1, count - 1)), p.B_Cu)
+
+    def copper_layers(self, board):
+        return [board.GetLayerName(layer) for layer in self._copper_layer_ids(board)]
 
     def _align_live_drawing_uuids(self, live_board, saved_board):
         """Make transient live graphic UUIDs agree with the reviewed saved PCB.
@@ -698,45 +701,47 @@ class NativeBackend:
                 rf = spec["rf"]
                 if set(rf.get("nets", {})) != {"signal", "ground"}:
                     raise BackendError("RF signal and ground net bindings are required")
-                artifact = copy.deepcopy(rf["artifact"])
-                # Layer bindings resolve declared saved layer names only.
-                mapping = rf.get("layers", {})
-                check_key = (sha256(artifact), spec["footprint"]["sha256"])
+                artifact = rf["artifact"]
+                check_key = (sha256(artifact), selection["sha256"])
                 if check_key not in artifact_checks:
-                    validate_artifact(artifact, part_sha256=spec["footprint"]["sha256"])
+                    try:
+                        validate_artifact(artifact, layers=layers, part_sha256=selection["sha256"])
+                    except ValueError as error:
+                        raise BackendError(str(error)) from error
                     artifact_checks.add(check_key)
-                signal_layer = artifact["payload"].get("layer_roles", {}).get("signal")
-                if spec.get("signal_layer") and mapping.get(signal_layer, signal_layer) != spec["signal_layer"]:
+                payload = artifact["payload"]
+                if layers[payload["layer_roles"]["signal"] - 1] != spec["signal_layer"]:
                     raise BackendError("RF signal layer differs from the workbook's mapped routing layer")
-                for item in artifact["payload"]["objects"]:
-                    used = item.get("layers", [item.get("layer")])
-                    if any(mapping.get(x, x) not in layers for x in used):
-                        raise BackendError("RF artifact references a layer outside the copper stack")
-                    if item["type"] == "via":
-                        span = [mapping.get(x, x) for x in item["layers"]]
-                        a, b = [layers.index(x) for x in span]
-                        if a >= b or (item["via_type"] == "microvia" and b - a != 1):
-                            raise BackendError("Invalid native microvia layer span")
-                        if item["via_type"] == "through" and (a != 0 or b != len(layers)-1):
-                            raise BackendError("Through via must span the full native stack")
-                compatibility = artifact.get("compatibility", {})
-                signal_pads = [q for q in fp.Pads() if spec.get("pads", {}).get(q.GetNumber()) == rf["nets"]["signal"]]
-                if not signal_pads:
-                    raise BackendError("RF signal binding does not match any approved footprint pad")
-                if compatibility["mount"] == "PTH" and any(q.GetAttribute() != self.p.PAD_ATTRIB_PTH or min(q.GetDrillSize().x, q.GetDrillSize().y) <= 0 for q in signal_pads):
+                compatibility = artifact["compatibility"]
+                source_library_id = selection.get("source_library_id") or library_id
+                if compatibility["part_id"] != source_library_id:
+                    raise BackendError("RF transition was approved for a different connector footprint")
+                pins = payload["pin_roles"]
+                electrical_pads = [q for q in fp.Pads() if q.GetNumber() and
+                                   q.GetAttribute() != self.p.PAD_ATTRIB_NPTH]
+                if len(electrical_pads) != 2 or pads != set(pins.values()):
+                    raise BackendError("RF transition pin roles differ from the two connector pads")
+                if spec.get("pads") != {number: rf["nets"][role] for role, number in pins.items()}:
+                    raise BackendError("RF net bindings differ from the connector pad assignments")
+                signal_pad = next(q for q in electrical_pads if q.GetNumber() == pins["signal"])
+                ground_pad = next(q for q in electrical_pads if q.GetNumber() == pins["ground"])
+                if (fp.GetLayer() != self.p.F_Cu or
+                        ground_pad.GetAttribute() != self.p.PAD_ATTRIB_SMD or
+                        not ground_pad.IsOnLayer(self.p.F_Cu)):
+                    raise BackendError("RF transition requires a front-authored surface-mount ground pad")
+                if _xy(signal_pad.GetFPRelativePosition()) != [0, 0]:
+                    raise BackendError("RF transition requires the signal pad at the footprint origin")
+                if compatibility["mount"] == "PTH" and (
+                        signal_pad.GetAttribute() != self.p.PAD_ATTRIB_PTH or
+                        min(signal_pad.GetDrillSize().x, signal_pad.GetDrillSize().y) <= 0):
                     raise BackendError("PTH RF artifact requires an existing plated signal barrel")
-                if compatibility["mount"] == "SMD" and any(q.GetAttribute() != self.p.PAD_ATTRIB_SMD for q in signal_pads):
+                if compatibility["mount"] == "SMD" and (
+                        signal_pad.GetAttribute() != self.p.PAD_ATTRIB_SMD or
+                        not signal_pad.IsOnLayer(self.p.F_Cu)):
                     raise BackendError("SMD RF artifact requires approved surface-mount signal pads")
                 expected_side = "back" if spec.get("side", "F") == "B" else "front"
-                if compatibility.get("side", expected_side) != expected_side:
+                if compatibility["side"] != expected_side:
                     raise BackendError("RF artifact was approved for a different footprint side")
-                mount = artifact["payload"].get("layer_roles", {}).get("mount")
-                if mount and mapping.get(mount, mount) != (layers[-1] if expected_side == "back" else layers[0]):
-                    raise BackendError("RF mount layer differs from selected footprint side")
-                if compatibility["copper_layer_count"] != len(layers):
-                    raise BackendError("RF artifact requires a different copper layer count")
-                if set(rf.get("nets", {})) != {"signal", "ground"}:
-                    raise BackendError("RF signal and ground net bindings are required")
         self._validate_microvias(board, desired, instances)
         outline = desired.get("outline")
         if outline and outline.get("enabled"):
@@ -796,6 +801,8 @@ class NativeBackend:
         if registry.get('schema') != REGISTRY_SCHEMA:
             raise BackendError('Unsupported connector-interposer ownership registry')
         desired = json.loads(canonical(desired))
+        rf_artifact_contents = desired.setdefault("rf_artifact_contents", {})
+        rf_artifacts = {}
         for spec in desired.get("instances", {}).values():
             selection = spec["footprint"]
             pinned = path.parent/".connector-interposer-pinned"/"footprints"/(selection["sha256"] + ".kicad_mod")
@@ -807,9 +814,19 @@ class NativeBackend:
                 selection["path"] = str(path.parent/selection["path"])
             if spec.get("rf"):
                 artifact = spec["rf"]["artifact"]
-                rf_pin = path.parent/".connector-interposer-pinned"/"rf"/(artifact["hashes"]["artifact"] + ".json")
-                if rf_pin.exists() and json.loads(rf_pin.read_text()) != artifact:
-                    raise BackendError("Pinned RF artifact snapshot integrity failure")
+                checksum = artifact["hashes"]["artifact"]
+                if not re.fullmatch(r"[0-9a-f]{64}", checksum):
+                    raise BackendError("RF artifact requires a valid hash")
+                if rf_artifacts.setdefault(checksum, artifact) != artifact:
+                    raise BackendError("RF artifacts with the same hash have different content")
+        for checksum, artifact in rf_artifacts.items():
+            rf_pin = path.parent / ".connector-interposer-pinned" / "rf" / (checksum + ".json")
+            if rf_pin.is_file():
+                rf_artifact_contents[checksum] = rf_pin.read_bytes().decode("utf-8")
+            elif checksum not in rf_artifact_contents:
+                rf_artifact_contents[checksum] = canonical(artifact).decode("utf-8")
+            if canonical(json.loads(rf_artifact_contents[checksum])) != canonical(artifact):
+                raise BackendError("Pinned RF artifact snapshot integrity failure")
         board = self._load(path)
         self._resolve_anchor_poses(desired)
         self._normalize_outline(board, desired)
@@ -858,8 +875,7 @@ class NativeBackend:
                         return None
                     artifact = value["artifact"]
                     return {"name": artifact["name"],
-                            "sha256": artifact["hashes"]["artifact"], "clock": value.get("clock"),
-                            "nets": value.get("nets"), "layers": value.get("layers")}
+                            "sha256": artifact["hashes"]["artifact"], "nets": value["nets"]}
                 detail["rf"] = {"before": summary(before_spec.get("rf")), "after": summary(after_spec.get("rf"))}
             changes.append(detail)
         route_retags, route_conflicts = self._designer_route_plan(
@@ -975,7 +991,7 @@ class NativeBackend:
             pose = before['pose']
             point = tuple(_xy(self._point(
                 rf['artifact']['payload']['anchors']['handoff'],
-                [pose[0], pose[1], rf.get('clock', pose[2])], rf=True)))
+                pose, rf=True)))
             before_net = rf['nets']['signal']
             identity = 'handoff:' + key
             handoffs.append((identity, point, before_net))
@@ -1215,9 +1231,9 @@ class NativeBackend:
             group.RemoveItem(item)
         board.Delete(item)
 
-    def _primitive(self, board, item, pose, nets, layer_map):
+    def _primitive(self, board, item, pose, nets, layers):
         p = self.p
-        layer = lambda name: self._layer(board, layer_map.get(name, name))
+        layer = lambda number: layers[number - 1]
         pt = lambda value: self._point(value, pose, rf=True)
         kind = item["type"]
         if kind == "via":
@@ -1252,51 +1268,27 @@ class NativeBackend:
             obj = p.PCB_SHAPE(board)
             obj.SetLayer(layer(item["layer"]))
             obj.SetNet(self._net(board, nets[item["net"]]))
-            shape = item.get("shape", "circle")
-            if shape == "circle":
-                obj.SetShape(p.SHAPE_T_CIRCLE)
-                obj.SetStart(pt(item["at"]))
-                obj.SetEnd(pt([item["at"][0] + item["diameter"] / 2, item["at"][1]]))
-                obj.SetFilled(True)
-                obj.SetWidth(0)
-            elif shape == "arc":
-                obj.SetShape(p.SHAPE_T_ARC)
-                obj.SetArcGeometry(pt(item["start"]), pt(item["mid"]), pt(item["end"]))
-                obj.SetWidth(p.FromMM(item["width"]))
-            else:
-                obj.SetShape(p.SHAPE_T_POLY)
-                poly = p.SHAPE_POLY_SET()
-                poly.NewOutline()
-                for point in item["points"]:
-                    poly.Append(pt(point))
-                obj.SetPolyShape(poly)
-                obj.SetFilled(True)
-                obj.SetWidth(0)
+            obj.SetShape(p.SHAPE_T_CIRCLE)
+            obj.SetStart(pt(item["at"]))
+            obj.SetEnd(pt([item["at"][0] + item["diameter"] / 2, item["at"][1]]))
+            obj.SetFilled(True)
+            obj.SetWidth(0)
         else:
             obj = p.ZONE(board)
             ls = p.LSET()
-            for name in item["layers"]:
-                ls.AddLayer(layer(name))
+            for number in item["layers"]:
+                ls.AddLayer(layer(number))
             obj.SetLayerSet(ls)
             obj.SetIsRuleArea(True)
-            flags = item["prohibit"]
-            obj.SetDoNotAllowTracks("tracks" in flags)
-            obj.SetDoNotAllowVias("vias" in flags)
-            obj.SetDoNotAllowPads("pads" in flags)
-            obj.SetDoNotAllowFootprints("footprints" in flags)
+            obj.SetDoNotAllowTracks(False)
+            obj.SetDoNotAllowVias(False)
+            obj.SetDoNotAllowPads(False)
+            obj.SetDoNotAllowFootprints(False)
             (obj.SetDoNotAllowCopperPour if hasattr(obj, "SetDoNotAllowCopperPour") else
-             obj.SetDoNotAllowZoneFills)("copperpour" in flags)
+             obj.SetDoNotAllowZoneFills)(True)
             poly = obj.Outline()
             poly.NewOutline()
-            if item.get("shape") == "circle":
-                radius = item["diameter"]/2
-                count = max(16, math.ceil(math.pi/math.acos(radius/(radius+.001))))
-                outer = radius/math.cos(math.pi/count)
-                points = [[item["at"][0]+outer*math.cos(2*math.pi*i/count),
-                           item["at"][1]+outer*math.sin(2*math.pi*i/count)] for i in range(count)]
-            else:
-                points = item["points"]
-            for point in points:
+            for point in item["points"]:
                 poly.Append(pt(point))
         # A placed transition is locked, including the exit trace.
         obj.SetLocked(True)
@@ -1310,6 +1302,7 @@ class NativeBackend:
         except (TypeError, ValueError) as error:
             raise BackendError('Desired state has no valid project identity') from error
         identity = lambda key: stable_uuid(project_id, 'pcb/' + key)
+        copper_layers = self._copper_layer_ids(board)
         old = registry.get("instances", {})
         result = {"schema": REGISTRY_SCHEMA, "instances": {}, "groups": {},
                   "expected": {}, "tombstones": copy.deepcopy(registry.get("tombstones", {})),
@@ -1417,16 +1410,15 @@ class NativeBackend:
             rf = spec.get("rf")
             old_rf = previous.get("rf")
             if rf:
-                rf_pose = [pose[0], pose[1], rf.get("clock", pose[2])]
                 old_items = {x["id"]: x for x in old_rf["artifact"]["payload"]["objects"]} if old_rf else {}
                 for item in rf["artifact"]["payload"]["objects"]:
                     local = item["id"]
                     uid = entry.get("objects", {}).get(local)
                     obj = board_items(board).get(uid)
-                    unchanged = old_rf and old_items.get(local) == item and previous.get("pose") == pose and {
-                        k: v for k, v in old_rf.items() if k != "artifact"} == {k: v for k, v in rf.items() if k != "artifact"}
+                    unchanged = (old_rf and old_items.get(local) == item and
+                                 previous.get("pose") == pose and old_rf["nets"] == rf["nets"])
                     if not unchanged or obj is None:
-                        replacement = self._primitive(board, item, rf_pose, rf["nets"], rf.get("layers", {}))
+                        replacement = self._primitive(board, item, pose, rf["nets"], copper_layers)
                         if obj:
                             _set_uuid(replacement, uuid_of(obj), p)
                             self._remove(board, obj)
@@ -1809,7 +1801,9 @@ class NativeBackend:
                     files[".connector-interposer-pinned/" + nickname + ".pretty/" + name + ".kicad_mod"] = selected_bytes
                 if spec.get("rf"):
                     artifact = spec["rf"]["artifact"]
-                    files[".connector-interposer-pinned/rf/" + artifact["hashes"]["artifact"] + ".json"] = canonical(artifact)
+                    checksum = artifact["hashes"]["artifact"]
+                    content = preview["desired"]["rf_artifact_contents"][checksum]
+                    files[".connector-interposer-pinned/rf/" + checksum + ".json"] = content.encode("utf-8")
             hashes = {name: file_hash(target / name) for name in files}
             transaction = apply_files(target, files, hashes, closed_project=True)
         return {"status": "APPLIED", "board_path": str(target / source.name),

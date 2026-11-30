@@ -17,13 +17,6 @@ CAPABILITIES = frozenset(("native-vias", "net-copper-shapes", "layer-rule-areas"
                           "adjacent-microvia-stacks", "native-tracks", "filled-vias"))
 
 
-def copper_layer_names(count):
-    """Literal KiCad copper layer names, top to bottom, for a layer count."""
-    if isinstance(count, bool) or not isinstance(count, int) or count not in range(2, 33, 2):
-        raise ArtifactError("Artifact requires an even copper layer count from 2 to 32")
-    return ["F.Cu"] + ["In%d.Cu" % index for index in range(1, count - 1)] + ["B.Cu"]
-
-
 class ArtifactError(ValueError):
     pass
 
@@ -80,9 +73,9 @@ def validate_artifact(artifact, *, layers=None, part_sha256=None):
     """Validate exact supported semantics and integrity, retaining opaque recipes."""
     try:
         canonical(artifact)
-        if not artifact["schema"].startswith("gppo.artifact/3."):
+        if not re.fullmatch(r"gppo\.artifact/3\.\d+", artifact["schema"]):
             raise ArtifactError("Unsupported artifact envelope")
-        if artifact["payload_schema"] != "gppo.rf/2.0" or artifact["kind"] != "rf-transition":
+        if artifact["payload_schema"] != "gppo.rf/3.0" or artifact["kind"] != "rf-transition":
             raise ArtifactError("Unsupported RF payload schema")
         # A transition is identified by its name. It has no revision: a file
         # re-saved under the same name is told apart by its hash alone.
@@ -105,25 +98,41 @@ def validate_artifact(artifact, *, layers=None, part_sha256=None):
             raise ArtifactError("Artifact requires an exact approved footprint identity/hash")
         if compatibility["mount"] not in ("SMD", "PTH") or compatibility["side"] not in ("front", "back"):
             raise ArtifactError("Artifact requires explicit mount and side compatibility")
-        # Stackup identity is the copper layer count; the payload's layer
-        # names are the literal KiCad names for that count.
-        declared_layers = copper_layer_names(compatibility["copper_layer_count"])
+        count = compatibility["copper_layer_count"]
+        if type(count) is not int or count not in range(2, 33, 2):
+            raise ArtifactError("Artifact requires an even copper layer count from 2 to 32")
+        if layers is not None and len(layers) != count:
+            raise ArtifactError("Artifact requires a different copper layer count")
+
+        def valid_layer(layer):
+            return type(layer) is int and 1 <= layer <= count
+
         anchors = payload["anchors"]
         if payload["net_roles"] != ["signal", "ground"] or anchors["signal"] != [0, 0] or anchors["exit_direction_deg"] != 0:
             raise ArtifactError("Unsupported RF net-role or anchor convention")
+        pins = payload["pin_roles"]
+        if (set(pins) != {"signal", "ground"} or
+                any(not isinstance(pin, str) or not pin.strip() for pin in pins.values()) or
+                pins["signal"] == pins["ground"]):
+            raise ArtifactError("RF transition requires distinct signal and ground pin numbers")
         # Designer routing starts at the handoff, the end of the exit trace.
         _point(anchors["handoff"])
-        if set(payload["layer_roles"]) != {"mount", "signal"} or any(x not in declared_layers for x in payload["layer_roles"].values()):
+        if anchors["handoff"][0] <= 0 or anchors["handoff"][1] != 0:
+            raise ArtifactError("RF handoff must be on the positive X axis")
+        roles = payload["layer_roles"]
+        if set(roles) != {"mount", "signal"} or not all(map(valid_layer, roles.values())):
             raise ArtifactError("Artifact requires valid mount and signal layer roles")
-        if part_sha256 is not None and compatibility.get("part_sha256") not in (None, "", part_sha256):
+        front = compatibility["side"] == "front"
+        if roles["mount"] != (1 if front else count):
+            raise ArtifactError("RF mount layer differs from the declared footprint side")
+        if not 1 < roles["signal"] < count:
+            raise ArtifactError("RF signal layer must be an inner copper layer")
+        if part_sha256 is not None and compatibility["part_sha256"] != part_sha256:
             raise ArtifactError("Artifact is incompatible with selected footprint revision")
-        if layers is not None and len(layers) != len(declared_layers):
-            raise ArtifactError("Artifact copper layer count differs from the board")
-        layers = declared_layers
         traces = 0
         ids = set()
         for item in payload["objects"]:
-            if not item["id"] or item["id"] in ids:
+            if not isinstance(item["id"], str) or not item["id"] or item["id"] in ids:
                 raise ArtifactError("Duplicate or empty RF local object ID")
             ids.add(item["id"])
             if item.get("net") not in ("signal", "ground"):
@@ -142,44 +151,38 @@ def validate_artifact(artifact, *, layers=None, part_sha256=None):
                     raise ArtifactError("Unknown via type")
                 if item.get("fill") != "copper":
                     raise ArtifactError("Every transition via must be marked copper plated shut")
-                if any(x not in layers for x in span):
+                if not all(map(valid_layer, span)):
                     raise ArtifactError("Via references nonexistent copper layer")
-                a, b = [layers.index(x) for x in span]
+                a, b = span
                 if a >= b:
                     raise ArtifactError("Via endpoints must follow stack order")
                 if item["via_type"] == "microvia" and b - a != 1:
                     raise ArtifactError("Microvia must span adjacent copper layers")
-                if item["via_type"] == "through" and (a != 0 or b != len(layers) - 1):
+                if item["via_type"] == "through" and (a != 1 or b != count):
                     raise ArtifactError("Through via must span the full copper stack")
             elif kind == "track":
                 traces += 1
                 _positive(item["width"], "exit trace width")
                 _point(item["start"])
                 _point(item["end"])
-                if item["net"] != "signal" or item["layer"] != payload["layer_roles"]["signal"]:
+                if item["net"] != "signal" or not valid_layer(item["layer"]) or item["layer"] != roles["signal"]:
                     raise ArtifactError("The exit trace must be signal copper on the exit layer")
                 if list(item["start"]) != [0, 0] or list(item["end"]) != list(anchors["handoff"]):
                     raise ArtifactError("The exit trace must run from the signal centre to the handoff")
-            elif kind in ("copper", "keepout"):
-                item_layers = item.get("layers", [item.get("layer")])
-                if not item_layers or any(x not in layers for x in item_layers):
+            elif kind == "copper":
+                if not valid_layer(item["layer"]):
                     raise ArtifactError("Object references nonexistent copper layer")
-                shape = item.get("shape", "circle")
-                if shape == "circle":
-                    _point(item["at"])
-                    _positive(item["diameter"], "circle diameter")
-                elif shape == "polygon":
-                    points = item["points"]
-                    _valid_polygon(points)
-                elif shape == "arc" and kind == "copper":
-                    for key in ("start", "mid", "end"):
-                        _point(item[key])
-                    _positive(item["width"], "arc width")
-                else:
-                    raise ArtifactError("Unsupported RF shape")
-                if kind == "keepout" and (not item.get("prohibit") or not set(item["prohibit"]) <= {
-                        "copperpour", "tracks", "vias", "pads", "footprints"}):
-                    raise ArtifactError("Unknown rule-area prohibition")
+                purpose = {"signal": "signal-overlay", "ground": "ground-disc"}[item["net"]]
+                if item["shape"] != "circle" or item["purpose"] != purpose:
+                    raise ArtifactError("Unsupported RF copper geometry or purpose")
+                _point(item["at"])
+                _positive(item["diameter"], "circle diameter")
+            elif kind == "keepout":
+                if not item["layers"] or not all(map(valid_layer, item["layers"])):
+                    raise ArtifactError("Object references nonexistent copper layer")
+                if item["shape"] != "polygon" or item["prohibit"] != ["copperpour"]:
+                    raise ArtifactError("Unsupported RF rule-area shape or prohibition")
+                _valid_polygon(item["points"])
             else:
                 raise ArtifactError("Unsupported RF primitive")
         if traces != 1:
@@ -188,11 +191,10 @@ def validate_artifact(artifact, *, layers=None, part_sha256=None):
             if not any(x["type"] == "via" and x["net"] == "signal" for x in payload["objects"]):
                 raise ArtifactError("RF artifact must contain an actual signal via")
             # Solid ground directly below the exit layer, further from the mount side.
-            exit_index = layers.index(payload["layer_roles"]["signal"])
-            below = exit_index + (1 if compatibility["side"] == "front" else -1)
-            if not 0 <= below < len(layers) or not any(
+            below = roles["signal"] + (1 if front else -1)
+            if not any(
                     x["type"] == "copper" and x.get("purpose") == "ground-disc" and x["net"] == "ground" and
-                    x.get("shape", "circle") == "circle" and x.get("layer") == layers[below] and
+                    x.get("layer") == below and
                     list(x["at"]) == [0, 0] for x in payload["objects"]):
                 raise ArtifactError("SMD RF artifact must contain the ground disc below its exit layer")
         # Independently check generated ground envelopes against saved exclusion
@@ -207,22 +209,16 @@ def validate_artifact(artifact, *, layers=None, part_sha256=None):
                 if item["net"] != "ground" or item["type"] not in ("via", "copper"):
                     continue
                 if item["type"] == "via":
-                    a, b = [layers.index(x) for x in item["layers"]]
-                    present = layers[a:b+1]
+                    a, b = item["layers"]
+                    present = range(a, b + 1)
                 else:
                     present = [item["layer"]]
                 if not set(present).intersection(area["layers"]):
                     continue
-                if item.get("shape", "circle") != "circle":
-                    raise ArtifactError("Ground envelope validation requires circular lands")
                 radius = max(item["diameter"], item.get("drill", 0))/2
-                if area.get("shape") == "circle":
-                    intrudes = math.dist(item["at"], area["at"]) < radius + area["diameter"]/2 - 1e-9
-                else:
-                    intrudes = _circle_intrudes(area["points"], item["at"], radius, tolerance+1e-9)
-                if intrudes:
+                if _circle_intrudes(area["points"], item["at"], radius, tolerance+1e-9):
                     raise ArtifactError("Ground pad/barrel/copper intrudes on saved RF exclusion geometry")
-    except (KeyError, TypeError, OverflowError) as exc:
+    except (AttributeError, KeyError, TypeError, OverflowError) as exc:
         raise ArtifactError("Malformed RF artifact: " + str(exc)) from exc
     return copy.deepcopy(artifact)
 

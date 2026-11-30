@@ -11,6 +11,14 @@ import pcbnew
 from .model import RFError, capability_report
 
 
+class PinoutError(RFError):
+    """An inspection finding associated with a specific pin control."""
+
+    def __init__(self, role, message):
+        super().__init__(message)
+        self.role = role
+
+
 def _sexpr(text):
     """Read data-only footprint syntax to recognize an exact custom annulus.
 
@@ -81,10 +89,10 @@ def _solid_zone_connection(pad, footprint):
         if setting == pcbnew.ZONE_CONNECTION_FULL:
             return
         if setting != pcbnew.ZONE_CONNECTION_INHERITED:
-            raise RFError(f"ground pad zone connection must be solid, but the {owner} is set to "
-                          f"{names.get(setting, 'an unknown mode')}")
-    raise RFError("ground pad zone connection must be solid, but the pad and the footprint both "
-                  "inherit, which leaves it to each zone's default; set the pad or the footprint to solid")
+            raise PinoutError("ground", f"ground pad zone connection must be solid, but the {owner} is set to "
+                              f"{names.get(setting, 'an unknown mode')}")
+    raise PinoutError("ground", "ground pad zone connection must be solid, but the pad and the footprint both "
+                       "inherit, which leaves it to each zone's default; set the pad or the footprint to solid")
 
 
 def _copper_layers(pad):
@@ -96,8 +104,9 @@ def read_base_part(path, signal_pad="1", ground_pad="2", side="front",
     """Pin exact source bytes and inspect the actual pads in KiCad.
 
     The footprint has exactly two electrical pads. Pin 1 signal, pin 2 ground
-    and front mounting are the defaults. The ground pad is one SMD annulus on
-    the mount side, centred on the signal, with a solid zone connection.
+    and front mounting are the defaults. Inspect the front-authored source
+    for either placement side. Its ground pad is one front-layer SMD annulus
+    centred on the signal, with a solid zone connection.
 
     The result does not depend on a board stackup: a through-hole signal pad
     has one land diameter and passes through any board, and SMD pads sit on
@@ -116,51 +125,54 @@ def read_base_part(path, signal_pad="1", ground_pad="2", side="front",
     footprint = pcbnew.FootprintLoad(str(source.parent), source.stem)
     if footprint is None:
         raise RFError("KiCad could not read the selected base footprint")
+    if footprint.GetLayer() != pcbnew.F_Cu:
+        raise RFError("select a front-authored connector footprint")
     pads = list(footprint.Pads())
+    if not isinstance(signal_pad, str) or not signal_pad.strip():
+        raise PinoutError("signal", "enter the signal pad identifier")
     signal = [pad for pad in pads if pad.GetNumber() == signal_pad]
     if len(signal) != 1:
-        raise RFError("exactly one physical center signal pad is required")
+        raise PinoutError("signal", f"exactly one physical center signal pad is required for {signal_pad!r}")
     signal = signal[0]
     if signal.GetAttribute() not in (pcbnew.PAD_ATTRIB_PTH, pcbnew.PAD_ATTRIB_SMD):
-        raise RFError("GPPO signal pin must be plated PTH or SMD, never NPTH")
+        raise PinoutError("signal", "GPPO signal pin must be plated PTH or SMD, never NPTH")
     if signal.GetPosition().x or signal.GetPosition().y:
-        raise RFError("signal pad must be centered at the footprint origin")
-    if not isinstance(ground_pad, str) or not ground_pad or ground_pad == signal_pad:
-        raise RFError("the ground pad needs its own pad identifier")
+        raise PinoutError("signal", "signal pad must be centered at the footprint origin")
+    if not isinstance(ground_pad, str) or not ground_pad.strip() or ground_pad == signal_pad:
+        raise PinoutError("ground", "the ground pad needs its own pad identifier")
     grounds = [pad for pad in pads if pad.GetNumber() == ground_pad]
     if len(grounds) != 1:
-        raise RFError("exactly one physical ground pad is required")
+        raise PinoutError("ground", f"exactly one physical ground pad is required for {ground_pad!r}")
     ground = grounds[0]
-    if any(pad.GetNumber() and pad.GetNumber() not in (signal_pad, ground_pad)
+    if any(pad.GetNumber() not in (signal_pad, ground_pad) and _copper_layers(pad)
            and pad.GetAttribute() != pcbnew.PAD_ATTRIB_NPTH for pad in pads):
         raise RFError("the footprint must have exactly two electrical pads, signal and ground")
     mount = "PTH" if signal.GetAttribute() == pcbnew.PAD_ATTRIB_PTH else "SMD"
-    mount_layer = pcbnew.F_Cu if side == "front" else pcbnew.B_Cu
+    source_layer = pcbnew.F_Cu
     if signal.Padstack().Mode() != pcbnew.PADSTACK.MODE_NORMAL:
-        raise RFError("signal pad must use KiCad's ordinary padstack, with one land size on every layer")
-    if signal.GetShape(mount_layer) != pcbnew.PAD_SHAPE_CIRCLE:
-        raise RFError("signal pad must have a circular land")
-    size = signal.GetSize(mount_layer)
+        raise PinoutError("signal", "signal pad must use KiCad's ordinary padstack, with one land size on every layer")
+    if signal.GetShape(source_layer) != pcbnew.PAD_SHAPE_CIRCLE:
+        raise PinoutError("signal", "signal pad must have a circular land")
+    size = signal.GetSize(source_layer)
     if size.x != size.y or size.x <= 0:
-        raise RFError("noncircular signal land is unsupported")
+        raise PinoutError("signal", "noncircular signal land is unsupported")
     land = pcbnew.ToMM(size.x)
     drill = None
     if mount == "PTH":
         if not {pcbnew.F_Cu, pcbnew.B_Cu} <= _copper_layers(signal):
-            raise RFError("through-hole signal pad must pass through the whole board")
+            raise PinoutError("signal", "through-hole signal pad must pass through the whole board")
         if signal.GetUnconnectedLayerMode() != pcbnew.UNCONNECTED_LAYER_MODE_REMOVE_EXCEPT_START_AND_END:
-            raise RFError("through-hole signal pad must be set to remove unused layers and keep start and end")
+            raise PinoutError("signal", "through-hole signal pad must be set to remove unused layers and keep start and end")
         hole = signal.GetDrillSize()
         if signal.GetDrillShape() != pcbnew.PAD_DRILL_SHAPE_CIRCLE or hole.x != hole.y or hole.x <= 0:
-            raise RFError("PTH signal requires a circular plated hole")
+            raise PinoutError("signal", "PTH signal requires a circular plated hole")
         drill = pcbnew.ToMM(hole.x)
         if land <= drill:
-            raise RFError("PTH minimum signal land must exceed plated-hole diameter")
-    elif _copper_layers(signal) != {mount_layer}:
-        raise RFError("SMD signal must have copper on the selected mount side only")
-    if ground.GetAttribute() != pcbnew.PAD_ATTRIB_SMD or _copper_layers(ground) != {mount_layer}:
-        raise RFError("ground pad must be SMD copper on the selected mount side only; "
-                      "a back-mounted part needs its own back-side source")
+            raise PinoutError("signal", "PTH minimum signal land must exceed plated-hole diameter")
+    elif _copper_layers(signal) != {source_layer}:
+        raise PinoutError("signal", "SMD signal must have copper on the front source layer only")
+    if ground.GetAttribute() != pcbnew.PAD_ATTRIB_SMD or _copper_layers(ground) != {source_layer}:
+        raise PinoutError("ground", "ground pad must be SMD copper on the front source layer only")
     for item in footprint.GraphicalItems():
         if pcbnew.IsCopperLayer(item.GetLayer()):
             raise RFError("unclassified base-footprint copper graphics require librarian review")
@@ -169,9 +181,9 @@ def read_base_part(path, signal_pad="1", ground_pad="2", side="front",
                 and node[0] == "pad" and node[1] == ground_pad]
     annulus = _annulus(matching[0]) if len(matching) == 1 else None
     if annulus is None:
-        raise RFError("ground pad must be one annular (donut) pad: a custom pad drawn as a single unfilled circle")
+        raise PinoutError("ground", "ground pad must be one annular (donut) pad drawn as a single unfilled custom circle")
     if math.hypot(*annulus["at"]) > 1e-6:
-        raise RFError("the annular ground pad must be centred on the signal pad")
+        raise PinoutError("ground", "the annular ground pad must be centred on the signal pad")
     _solid_zone_connection(ground, footprint)
     if source.read_bytes() != data:
         raise RFError("base source changed during inspection; select it again")

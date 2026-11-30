@@ -1,6 +1,6 @@
 # Connector to Interposer Workflow
 
-Version **0.9.0**, testing release. Supports KiCad **10.0.0 through 10.0.8**.
+Version **0.10.0**, testing release. Supports KiCad **10.0.0 through 10.0.8**.
 Automated compatibility checks run on **10.0.0** and **10.0.8**. [Runtime evidence
 and limitations](../../docs/connector-interposer-implementation.md)
 
@@ -66,10 +66,12 @@ message log holds review and Apply details.
    `.pretty` and `.kicad_sym` libraries are read from the loaded project and global
    tables, with project entries taking precedence.
 6. **RF transitions.** Assign an optional saved transition per netclass, mapped
-   layer and connector footprint. Choose from the project files or use
+   layer, connector footprint and mounting side. Choose from the project files or use
    **Browse…** for another library. Compatibility checks the footprint identity
    and content, copper layer count, mount side, exit layer and signal pad type.
-   A transition can serve any netclass. Apply pins its content in the project.
+   The saved physical exit layer resolves to the board's current layer name.
+   If the transition uses custom pin numbers, choose a symbol with matching pins.
+   A transition can serve any netclass. Apply copies the exact file into the project.
    If its library file is re-saved, explicitly reselect it to adopt the new
    content, then review the affected instances. A changed file without a pinned
    copy blocks review until it is reselected. Designer routing starts at the

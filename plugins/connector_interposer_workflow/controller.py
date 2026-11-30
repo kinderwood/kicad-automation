@@ -374,8 +374,8 @@ class WorkflowController:
         self.changed()
 
     @staticmethod
-    def rf_requirement_key(netclass, layer, footprint):
-        return json.dumps([netclass, layer, footprint], ensure_ascii=False,
+    def rf_requirement_key(netclass, layer, footprint, side):
+        return json.dumps([netclass, layer, footprint, side], ensure_ascii=False,
                           separators=(',', ':'))
 
     def rf_transition_requirements(self):
@@ -389,38 +389,28 @@ class WorkflowController:
             gang = self.gang(record.connector)
             layer = self.config['layer_mapping'].get(record.layer, '')
             footprint = gang.get('library_id', '')
-            key = self.rf_requirement_key(record.netclass, layer, footprint)
+            side = gang.get('side', 'F')
+            key = self.rf_requirement_key(record.netclass, layer, footprint, side)
             requirement = grouped.setdefault(key, {
                 'key': key, 'netclass': record.netclass, 'layer': layer,
-                'footprint': footprint, 'locations': [], 'part_sha256s': set(),
-                'part_paths': set(), 'sides': set(),
+                'footprint': footprint, 'side': side, 'locations': [],
+                'part_sha256s': set(), 'part_paths': set(),
             })
             requirement['locations'].append(record.key)
             if gang.get('part_sha256'):
                 requirement['part_sha256s'].add(gang['part_sha256'])
             if gang.get('part_id'):
                 requirement['part_paths'].add(gang['part_id'])
-            requirement['sides'].add(gang.get('side', 'F'))
         result = []
         for requirement in grouped.values():
             item = dict(requirement)
             item['locations'] = tuple(sorted(item['locations']))
             item['part_sha256s'] = tuple(sorted(item['part_sha256s']))
             item['part_paths'] = tuple(sorted(item['part_paths']))
-            item['sides'] = tuple(sorted(item['sides']))
             item['assignment'] = deepcopy(self.config['artifacts'].get(item['key'], {}))
             result.append(item)
         return tuple(sorted(result, key=lambda item: (
-            item['netclass'], item['layer'], item['footprint'], item['key'])))
-
-    def rf_transition_requirement(self, record):
-        gang = self.gang(record.connector)
-        key = self.rf_requirement_key(
-            record.netclass, self.config['layer_mapping'].get(record.layer, ''),
-            gang.get('library_id', ''),
-        )
-        return next((item for item in self.rf_transition_requirements()
-                     if item['key'] == key), None)
+            item['netclass'], item['layer'], item['footprint'], item['side'])))
 
     def _checked_transition(self, requirement, path):
         from .artifacts import load_artifact
@@ -428,8 +418,6 @@ class WorkflowController:
             raise ValueError('Assign the KiCad layer and connector footprint first')
         if len(requirement['part_sha256s']) != 1:
             raise ValueError('The requirement does not resolve to one footprint revision')
-        if len(requirement['sides']) != 1:
-            raise ValueError('The requirement is used on both board sides')
         # A transition is netclass-agnostic: it matches on connector
         # footprint (part id and hash), copper layer count, mount side and
         # exit layer. The requirement's netclass only organises this page.
@@ -440,7 +428,7 @@ class WorkflowController:
         compatibility = artifact['compatibility']
         if compatibility['part_id'] != requirement['footprint']:
             raise ValueError('RF transition was approved for a different connector footprint')
-        expected_side = 'front' if requirement['sides'][0] == 'F' else 'back'
+        expected_side = 'front' if requirement['side'] == 'F' else 'back'
         if compatibility['side'] != expected_side:
             raise ValueError('RF transition was approved for a different board side')
         if len(requirement['part_paths']) != 1:
@@ -450,18 +438,25 @@ class WorkflowController:
             self.resolve_path(requirement['part_paths'][0], requirement['part_sha256s'][0]),
             requirement['footprint'], requirement['part_sha256s'][0],
         )
-        signal_pads = [pad for pad in footprint.pads if pad.number == '1']
-        if not signal_pads:
-            raise ValueError('Connector footprint has no signal pad 1')
-        kinds = {pad.kind for pad in signal_pads}
-        if compatibility['mount'] == 'PTH' and kinds != {'thru_hole'}:
+        pins = artifact['payload']['pin_roles']
+        pads = [pad for pad in footprint.pads if pad.kind != 'np_thru_hole']
+        if len(pads) != 2 or set(footprint.pad_numbers) != set(pins.values()):
+            raise ValueError('RF transition pin roles differ from the two connector pads')
+        signal_pad = next(pad for pad in pads if pad.number == pins['signal'])
+        ground_pad = next(pad for pad in pads if pad.number == pins['ground'])
+        if compatibility['mount'] == 'PTH' and signal_pad.kind != 'thru_hole':
             raise ValueError('PTH RF transition requires a plated through-hole signal pad')
-        if compatibility['mount'] == 'SMD' and not kinds <= {'smd', 'connect'}:
+        if compatibility['mount'] == 'SMD' and (signal_pad.kind != 'smd' or 'F.Cu' not in signal_pad.layers):
             raise ValueError('SMD RF transition requires a surface-mount signal pad')
-        signal_layer = artifact['payload']['layer_roles']['signal']
+        if ground_pad.kind != 'smd' or 'F.Cu' not in ground_pad.layers:
+            raise ValueError('RF transition requires a front-authored surface-mount ground pad')
+        if signal_pad.position != (0, 0):
+            raise ValueError('RF transition requires the signal pad at the footprint origin')
+        signal_physical_layer = artifact['payload']['layer_roles']['signal']
+        signal_layer = self.copper_layers[signal_physical_layer - 1]
         if signal_layer != requirement['layer']:
             raise ValueError(
-                f'RF transition signal layer {signal_layer} differs from mapped layer '
+                f'RF transition signal layer {signal_physical_layer} ({signal_layer}) differs from mapped layer '
                 f'{requirement["layer"]}'
             )
         return artifact
@@ -484,6 +479,9 @@ class WorkflowController:
         self.changed()
 
     def validate_rf_transition(self, requirement):
+        return self._assigned_rf_transition(requirement)[0]
+
+    def _assigned_rf_transition(self, requirement):
         assignment = requirement.get('assignment', {})
         if not assignment.get('path'):
             raise ValueError('Choose an approved RF transition')
@@ -497,7 +495,7 @@ class WorkflowController:
                 f'RF transition {artifact["name"]} was saved again with different content; '
                 'select it again to use the new content'
             )
-        return artifact
+        return artifact, Path(path)
 
     def dc_connector(self, name):
         if name not in self.config['dc_connectors']:
@@ -686,7 +684,7 @@ class WorkflowController:
                     continue
                 label = ' / '.join((
                     requirement['netclass'], requirement['layer'] or 'unmapped layer',
-                    requirement['footprint'] or 'unassigned footprint',
+                    requirement['footprint'] or 'unassigned footprint', requirement['side'],
                 ))
                 try:
                     self.validate_rf_transition(requirement)
@@ -1146,6 +1144,22 @@ __import__("os")._exit(0)
         if not controller.board_path or not controller.board_path.exists():
             raise ValueError('Save the source PCB before comparing')
         cfg, records = controller.config, controller.table.records
+        assigned_rf, rf_artifact_contents, gang_pin_roles = {}, {}, {}
+        records_by_location = {record.key: record for record in records}
+        for requirement in controller.rf_transition_requirements():
+            if not requirement.get('assignment', {}).get('path'):
+                continue
+            artifact, path = controller._assigned_rf_transition(requirement)
+            content = path.read_bytes().decode('utf-8')
+            if json.loads(content) != artifact:
+                raise ValueError('RF transition changed while it was being read')
+            rf_artifact_contents[artifact['hashes']['artifact']] = content
+            pin_roles = artifact['payload']['pin_roles']
+            for location in requirement['locations']:
+                gang = records_by_location[location].connector
+                if gang_pin_roles.setdefault(gang, pin_roles) != pin_roles:
+                    raise ValueError(f'{gang}: assigned RF transitions disagree on connector pin roles')
+                assigned_rf[location] = artifact
         gang_parts, dc_parts, interposer_parts = {}, {}, {}
         selected_symbols = {}
         for gang in controller.gang_names():
@@ -1164,9 +1178,10 @@ __import__("os")._exit(0)
             mpns = {value for value in (settings.get('symbol_mpn', ''), settings.get('footprint_mpn', '')) if value}
             if len(mpns) > 1:
                 raise ValueError(f'{gang}: symbol and footprint MPN metadata disagree')
+            pin_roles = gang_pin_roles.get(gang, {'signal': '1', 'ground': '2'})
             gang_parts[gang] = PartSelection(
                 footprint, symbol, settings.get('value') or symbol.value or footprint.value,
-                next(iter(mpns), ''),
+                next(iter(mpns), ''), signal_pin=pin_roles['signal'], ground_pin=pin_roles['ground'],
             )
             selected_symbols[symbol.sha256] = symbol_path
         for reference in controller.dc_connector_names():
@@ -1370,17 +1385,15 @@ __import__("os")._exit(0)
             x, y = controller.pattern(record.connector)[record.connector_pin]
             instance = {'kind': 'connector', 'connector_type': 'RF', 'gang': record.connector,
                 'footprint': dict(part.footprint.pin(), approved=True, source_library_id=settings.get('library_id') or library_id(settings['part_id'])),
-                'pose': [x, y, settings.get('connector_rotation', 0)], 'pads': {'1': record.signal, '2': 'GND'},
+                'pose': [x, y, settings.get('connector_rotation', 0)],
+                'pads': {part.signal_pin: record.signal, part.ground_pin: 'GND'},
                 'symbol_path': bundle.paths[record.key], 'symbol_fields': symbol_fields(record.key), 'netclass': record.netclass,
                 'signal_layer': cfg['layer_mapping'][record.layer], 'side': settings.get('side', 'F')}
-            requirement = controller.rf_transition_requirement(record)
-            if requirement and requirement.get('assignment', {}).get('path'):
-                artifact = controller.validate_rf_transition(requirement)
+            artifact = assigned_rf.get(record.key)
+            if artifact:
                 instance['rf'] = {
                     'artifact': artifact,
                     'nets': {'signal': record.signal, 'ground': 'GND'},
-                    'layers': {},
-                    'clock': settings.get('connector_rotation', 0),
                 }
             instances[record.key] = instance
         for reference, part in dc_parts.items():
@@ -1442,6 +1455,7 @@ __import__("os")._exit(0)
         project = merge_project_settings(project, records)
         project_files[name + '.kicad_pro'] = json.dumps(project, sort_keys=True, indent=2) + '\n'
         desired = {'project_id': cfg['project_id'], 'instances': instances,
+                   'rf_artifact_contents': rf_artifact_contents,
                    'outline': outline, 'project_files': project_files,
                    'managed_files': sorted(managed_files),
                    'schematic_root': bundle.schematic_root,

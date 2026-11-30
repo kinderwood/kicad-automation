@@ -107,12 +107,15 @@ feature, deviation and tolerance. Multiple candidate circles remain ambiguous.
 Board outline reconciliation owns only its explicitly captured, validated
 contours.
 
-RF transition requirements group locations by netclass, mapped copper layer
-and connector footprint. Compatibility uses footprint identity and hash, copper
-layer count, mounting side, exit layer and the signal pad's mounting type.
-Netclass supplies the grouping key. The workflow consumes the
-`gppo.artifact/3.x` envelope with the `gppo.rf/2.0` payload. It binds role nets and
-instantiates the saved geometry once at the connector position and clock angle.
+RF transition requirements group locations by netclass, mapped copper layer,
+connector footprint and mounting side. Compatibility uses footprint identity and
+hash, copper layer count, mounting side, exit layer and the signal pad's mounting
+type. The workflow consumes the `gppo.artifact/3.x` envelope with the `gppo.rf/3.0`
+payload. Physical layer numbers resolve to the board's enabled copper layers in
+top-to-bottom order. Saved pin roles bind the approved footprint pads and matching
+symbol pins. The transition uses top-view coordinates on either side and shares
+the connector's position and clock angle. KiCad flips the approved footprint for
+back mounting.
 Placed objects, including the exit trace, are locked. For same-name content
 changes, Review shows short hashes beside the transition name. KiCad 10.0.8
 sets via filling through `PCB_VIA.SetFillingMode(FILLING_MODE_FILLED)`.
