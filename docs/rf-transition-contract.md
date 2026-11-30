@@ -147,9 +147,10 @@ accepted with a contact tolerance of 1e-9 mm.
 
 Report `annular-ring` for an annular ring `(land − drill) / 2` strictly below
 5 mil (0.127 mm) for a mechanically drilled plated hole, or 2.5 mil
-(0.0635 mm) for a microvia. Apply the limit to the through-hole footprint
-signal land, signal and ground via lands and every tuning disc around a
-hole on its layer, including inner signal discs around the bare barrel.
+(0.0635 mm) for a microvia. Apply the limit to transition vias and added tuning discs around a hole,
+including inner signal discs around the bare barrel. The approved footprint
+supplies the base geometry. Its existing land and drill are inputs to the
+transition checks. A source-only annular ring is outside this check.
 
 ## What the Workflow must do
 
