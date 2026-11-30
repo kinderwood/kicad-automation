@@ -10,7 +10,7 @@ from the running installation.
 
 Use the common cells, column measurement and search control wherever the
 same interaction recurs. Today’s Workflow has a search field above its
-assignment tables. The RF proposal has a filter beneath each column heading.
+assignment tables. The RF Spec has a filter beneath each column heading.
 When that browser is implemented, put header/filter alignment, shared column
 widths, scrolling, full-row selection and overflow handling here. Supply the
 rows, filter values and matching predicates from the plugin. Prove the

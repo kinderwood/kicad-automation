@@ -9,7 +9,13 @@ for connector geometry. [RF transition contract](../../docs/rf-transition-contra
 
 ## Authoring UI
 
-The proposed four-step interface uses the Workflow shell. Show the active transition name
+The first three steps and their supporting views are the visual specification
+for development and review. Step 4 remains in design.
+[RF visual Spec](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=528-2) · [Transition geometry proposal](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=400-676)
+
+Use the [shared shell](../../libraries/kicad_ui/README.md), its
+[table and shell design notes](../../libraries/kicad_ui/DESIGN.md) and the
+[family UI guide](../../docs/plugin-ui.md). Show the active transition name
 and file state above the step list on every page. Label them Transition and
 Status. Give the name the strongest emphasis and the state the next strongest.
 [Library frame](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=398-382) · [Connector frame](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=399-490) · [Layers frame](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=399-751)
@@ -71,6 +77,19 @@ page, focus and scroll position until the user navigates.
 An unchanged file keeps its timestamp. Confirm before replacing different
 content. On a write failure, show the destination and reason, keep the edits
 and allow retry or a folder change. Update the saved state only after success.
+
+### Visual review states
+
+Alongside each main frame, compare the views that change what the user sees.
+
+| Step | Supporting views |
+|---|---|
+| Transitions Library | [Selected row differs from open file](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=529-445) · [Folder](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=470-1083) · [New](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=398-648) · [Duplicate](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=398-662) · [Replace](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=402-1210) |
+| Connector | [Pinout](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=399-728) · [Missing signal pad](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=529-200) |
+| Layers | [Bottom mount](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=399-923) · [Exit invalidated by layer count](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=529-281) |
+
+When the exit needs selection, keep the mount and board faces visible in the
+cross-section. Draw the signal path again once the user chooses a valid exit.
 
 ### Current implementation
 

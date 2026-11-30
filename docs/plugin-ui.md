@@ -38,6 +38,18 @@ Use KiCad exemplars, shared Figma Foundations and Components, and realistic samp
 
 Promote approved layouts, grouping, wording and states to Spec. Keep the Spec and shipped UI in sync. Compare the actual native screen with the frame and exercise the interaction in KiCad. Keep durable behavior in the repo, brief visual annotations beside the screen, and chronology in Git.
 
+Give the developer a task, the tool’s DESIGN.md, direct links to the applicable
+Spec frames and states, this guide, and the shared library docs for shell work.
+Open the frames before implementing. Record any newly agreed visual decision
+in Spec and behavior in the tool’s DESIGN.md before relying on it in a prompt.
+If the sources disagree, surface the specific difference for a decision.
+
+The reviewer opens those same frames and compares them side by side with
+native captures of the implemented screen at the same size and state. Compare
+shared controls with the running Workflow as well. Exercise selection, errors
+and resizing where applicable. Bring visible differences back for review before
+reusing the screen on another step.
+
 ## Shared stepped shell
 
 Use the [shared wxPython library](../libraries/kicad_ui/README.md) for full-shell

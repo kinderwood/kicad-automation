@@ -34,9 +34,10 @@ Support KiCad 10.0.0 through 10.0.8. Run compatibility tests on 10.0.0 and
 
 ## UI design
 
-Read the [family UI guide](docs/plugin-ui.md) and the tool’s DESIGN.md before
-designing or changing its interface. The Workflow Spec pages guide implementation.
-The RF Designer proposal is exploratory.
+For UI work, follow the [family design and review procedure](docs/plugin-ui.md#develop-and-verify-the-design).
+Give the implementing agent the tool’s DESIGN.md, its exact Figma Spec frame,
+the family UI guide and, for stepped tools, the [library usage guide](libraries/kicad_ui/README.md)
+and [library design notes](libraries/kicad_ui/DESIGN.md). Use those same sources for review.
 
 ## Environment and validation
 
