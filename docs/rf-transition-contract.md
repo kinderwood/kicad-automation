@@ -60,11 +60,14 @@ and the exit layer, and the bare barrel on the remaining layers. The
 fabrication notes identify intentional inner copper at RF launches.
 
 A tuning request must meet or exceed the existing land. Equal diameters
-and `null` omit the overlay and retain the base geometry. Ground overlays
-enlarge existing ground via lands on selected layers. For the open question
-about ground overlays below the ground disc, see [Open questions](#open-questions).
+and `null` omit the overlay and retain the base geometry.
 
 ### Ground via ring
+
+Ground vias use ordinary via padstacks, normally shared with the parent
+board design. The Designer does not require a match. Ground floods every
+layer, so enlarging a land wholly inside the plane adds no copper to the
+finished board. The padstack defines the land on each layer.
 
 Ground vias sit at a specified radius, evenly spaced across an arc about
 the signal. The start and end angles are relative to the local trace exit.
@@ -82,7 +85,7 @@ has N−1 midpoint positions. A full circle has N.
 A microvia ring covers every layer pair for a through-hole pin. For an SMD
 pin it goes from the mount layer to the ground disc. Ground lands may touch
 at a tangent. Check for overlap on every occupied layer, including the two
-sets on shared layers of a staggered ring and any tuned ground copper.
+sets on shared layers of a staggered ring.
 
 The permitted via types are through and adjacent-layer microvia. All
 transition vias are copper plated shut because the boards cycle between room
@@ -94,8 +97,8 @@ aspect ratio, belongs to board-level DRC and the final output scripts.
 Antipads are ground-flood openings centred on the signal. A through-hole pin
 has one on every copper layer. An SMD pin has one on each layer from the
 mount layer to the exit layer. The opening must clear the signal copper
-and ground-pour gap. Ground via lands and ground overlays must stay out
-of the opening. On the mount layer, signal copper plus the required gap
+and ground-pour gap. The entire ground via land must stay outside the
+antipad on each layer that has one. On the mount layer, signal copper plus the required gap
 must clear the footprint's ground annulus. Antipad rule-area polygons
 circumscribe the intended circle with at most 0.001 mm radial overshoot.
 
@@ -108,8 +111,8 @@ the disc triggers a short in ordinary DRC. The Designer reports
 ground pad and the disc. The disc then relies on the board's flood for its
 ground connection. A through-hole pin has no ground disc.
 
-Below the SMD ground disc, through vias continue through the board. See
-[Open questions](#open-questions) for their overlay treatment.
+Below the SMD ground disc, through ground vias continue with their ordinary
+padstack.
 
 ### Exit trace, handoff and corridor
 
@@ -176,6 +179,6 @@ These behaviors were verified on a six-layer board with KiCad 10.0.8.
 
 | Agreed requirement | Current behavior |
 |---|---|
-| An SMD transition adds only through ground vias below the ground disc, with no special treatment on those layers. | The generator accepts tuned ground overlays there when the ring uses through vias. |
+| Ground via land sizes come from the via padstack on every layer. | The Designer still accepts separate per-layer enlargements through `tuned_ground_copper`. |
 | Pin 1, pin 2 and front mounting are the default path, with overrides in **Pinout**. | The wx Designer asks for the roles and side every time a source is selected, prefilled with those defaults. |
 | The default 21 mil SMD tuning diameter belongs one layer from the exit toward the mount. | The generator sets it on `In1.Cu` for both mounting sides. |
