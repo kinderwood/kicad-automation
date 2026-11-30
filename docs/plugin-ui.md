@@ -20,7 +20,7 @@ The blue About box is useful on a single sheet when there is guidance to give or
 
 In the stepped shell, each step has one status icon. Its blue box holds a short description and one checklist line per concern. Green check means complete, red X means invalid or required now, yellow exclamation means outstanding for the final result while work can continue, and grey dash means optional.
 
-Mark an invalid setting in place and preserve the entered value. Clicking its checklist finding opens the relevant tab, scrolls smoothly when needed and briefly outlines the control. Recheck after the edit. Where the fix belongs upstream, identify the affected input and the limit it violates so the user can take it back to its owner.
+Mark an invalid setting in place and preserve the entered value. Validation preserves the current tab, focus and scroll position. Clicking a checklist finding opens the relevant tab, scrolls smoothly when needed and briefly outlines the control. Recheck after the edit. Where the fix belongs upstream, identify the affected input and the limit it violates so the user can take it back to its owner.
 
 A finding can block Save or Apply while remaining visible on the sheet. Ask for confirmation when the user must decide whether to proceed, such as replacing a different saved transition. The general presentation of failures during an operation is still open.
 

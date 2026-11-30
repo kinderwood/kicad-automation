@@ -9,43 +9,46 @@ for connector geometry. [RF transition contract](../../docs/rf-transition-contra
 
 ## Authoring UI
 
-Use the Connector to Interposer Workflow shell for a six-step authoring flow.
-The steps below define the agreed behavior. The exact frames and visual
-treatments remain exploratory. [RF Transition Designer proposal](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=379-2)
+The four steps share the Workflow shell. The proposal shows the active
+transition name above the step list, with its file state on the next line.
+[RF proposal](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=379-2)
 
-1. **Transitions Library.** Search and filter the library by its tabular
-   metadata. Show **Name**, **Connector**, **Signal pin type**, **# PCB layers**,
-   **Signal layer** and **Last saved**. Use the file's modification time
-   for **Last saved**. Keep previews and thumbnails out of the library.
-   Provide **New** and **Duplicate** and set the name here. Their dialogs need
-   the name, actions and, for Duplicate, the source identity. Duplicating
-   copies the settings, retains incompatible values and shows validation
-   errors so the librarian can resolve them.
-2. **Connector.** Locate the specified footprint by identity and choose the mounting
-   side, defaulting to front. Hole, land and ground-pad dimensions belong
-   to the source footprint. Surface specific dimensions when a check fails.
-   Keep the pad mapping
-   on **Pinout**, with pad 1 for signal and pad 2 for ground. If the mapping
-   fails inspection, keep the selection and mapping, show a red X in the
-   blue checklist box, and take the user to the offending setting when they
-   click the finding. Recheck after the user edits the mapping.
-3. **Layers.** Set the PCB copper layer count and the signal exit layer.
+1. **Transitions Library.** Show name, connector, signal pin type, mounting
+   side, copper layer count, physical exit layer and last saved (file modification
+   time). Align filters with their columns. Keep the default library path and
+   folder picker on a separate tab. Highlight the selected row and bold the
+   open file’s name. Open the selection explicitly or by double-click. Browsing
+   and filtering preserve the open transition and its edits.
+   **New** takes a name and opens defaults in memory. The row appears after
+   the first successful save. **Duplicate** copies the selected saved file to
+   a new name immediately, adds its row and opens the copy after the write
+   succeeds. Keep the current edits safe when switching files.
+2. **Connector.** Locate the specified footprint and select Front or Back.
+   Align the search and filters with their columns. **Pinout** holds the
+   signal and ground mapping, defaulting to pads 1 and 2. Keep a failed
+   mapping and flag it in the checklist. Navigate when the user clicks the
+   finding. Footprint sizing is the responsibility of the footprint author.
+   Check the entered transition against its source geometry on Transition.
+3. **Layers.** Select copper layer count and physical exit layer. L1 is top
+   and LN is bottom on either mounting side. Show mount, exit and span
+   together, including the ground disc layer when applicable. The current
+   geometry contract requires an inner exit.
 4. **Transition.** Organize the geometry controls in tabs. Show fit-to-view
    plan and cross-section previews here. The plan view displays one opaque
    layer at a time. Offer optional dimensions for via hole and pad, antipad,
    signal width, ground gap, channel width, ring diameter, via diameter and
    pad. Flat and realistic cross-section rendering are preferred view options
    if both can be supported.
-5. **Review RF transition.** Present validation findings before saving.
-   Warnings allow saving. A blocking finding requires correction.
-6. **Save RF transition.** Save to the library directory. Confirm before
-   replacing different content under the same name. Preserve identical files
-   and their modification times.
 
-Keep the active transition name visible after the library step. Placement of
-the name within the shell is open. Library identity is the name, with no
-draft, revision or lineage records. Transitions serve any netclass. An
-impedance field is deferred.
+**Save** is a window toolbar action. Show **New · unsaved**, **Saved** or
+**Modified** beneath the active name. Enable Save for new or changed content
+that passes blocking checks. Warnings allow saving. Mark all blocking steps
+and keep the current page, focus and scroll position until the user navigates.
+An unchanged file keeps its timestamp. Confirm before replacing different
+content. On a write failure, show the destination and reason, keep the edits
+and allow retry or a folder change. Update the saved state only after success.
+
+### Current implementation
 
 The wx dialog exposes the recipe parameters as JSON beside a layer-filtered
 plan preview. Connector selection and mounting side remain visible. The
