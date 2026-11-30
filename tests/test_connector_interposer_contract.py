@@ -18,7 +18,9 @@ sys.path.insert(0, str(ROOT / "plugins"))
 
 import pcbnew as p
 
-from gppo_rf_transition.model import list_library, load_artifact as author_load, save_artifact
+from gppo_rf_transition.model import (
+    default_recipe, list_library, load_artifact as author_load, make_artifact, save_artifact,
+)
 from connector_interposer_workflow.artifacts import (ArtifactError, load_artifact,
                                                 validate_artifact)
 from connector_interposer_workflow.backend import NativeBackend, board_items, uuid_of
@@ -216,6 +218,41 @@ class ConnectorInterposerArtifactContractTests(unittest.TestCase):
         desired = self.desired("A")
         result = self.backend.apply(self.backend.preview(self.board, desired), self.root / "A")
         self.assert_native_contract(result, desired)
+
+    def test_layer_count_boundaries_and_native_exit_mapping(self):
+        part = self.artifacts["L2"]["recipe"]["dependencies"]["base_part"]
+        board = p.LoadBoard(str(self.board))
+        board.SetCopperLayerCount(30)
+        board.SetLayerName(p.In1_Cu, "First inner")
+        board.SetLayerName(p.In28_Cu, "Last inner")
+        p.SaveBoard(str(self.board), board)
+        layers = self.backend.copper_layers(p.LoadBoard(str(self.board)))
+        self.assertEqual(len(layers), 30)
+        self.assertEqual((layers[1], layers[-2]), ("First inner", "Last inner"))
+        desired = self.desired("A")
+        spec = desired["instances"]["J101-1"]
+        desired["instances"] = {"J101-1": spec}
+
+        for count, exit_layer in ((3, 2), (5, 4), (30, 2), (30, 29)):
+            with self.subTest(count=count, exit_layer=exit_layer):
+                name = f"N{count}-L{exit_layer}"
+                artifact = make_artifact(default_recipe(part, count, exit_layer), name)
+                path = save_artifact(self.root / "rf-library", artifact)
+                names = layers if count == 30 else [*layers[:count - 1], layers[-1]]
+                self.assertEqual(load_artifact(path, layers=names), artifact)
+                with self.assertRaisesRegex(ArtifactError, "different copper layer count"):
+                    load_artifact(path, layers=LAYERS)
+                if count == 30:
+                    spec["rf"]["artifact"] = artifact
+                    spec["signal_layer"] = layers[exit_layer - 1]
+                    preview = self.backend.preview(self.board, desired)
+                    result = self.backend.apply(preview, self.root / name)
+                    placed = p.LoadBoard(result["board_path"])
+                    trace_id = result["registry"]["instances"]["J101-1"]["objects"]["exit-trace"]
+                    trace = board_items(placed)[trace_id]
+                    expected = p.In1_Cu if exit_layer == 2 else p.In28_Cu
+                    self.assertEqual(trace.GetLayer(), expected)
+                    self.assertEqual(placed.GetLayerName(expected), spec["signal_layer"])
 
     def test_revision_c_drawing_has_a_complete_interposer_pad_circle_set(self):
         dxf = (DEMO / 'inputs/dxf-C-mils.dxf').read_text(encoding='utf-8')

@@ -99,8 +99,8 @@ def validate_artifact(artifact, *, layers=None, part_sha256=None):
         if compatibility["mount"] not in ("SMD", "PTH") or compatibility["side"] not in ("front", "back"):
             raise ArtifactError("Artifact requires explicit mount and side compatibility")
         count = compatibility["copper_layer_count"]
-        if type(count) is not int or count not in range(2, 33, 2):
-            raise ArtifactError("Artifact requires an even copper layer count from 2 to 32")
+        if type(count) is not int or not 3 <= count <= 30:
+            raise ArtifactError("Artifact requires an integer copper layer count from 3 to 30")
         if layers is not None and len(layers) != count:
             raise ArtifactError("Artifact requires a different copper layer count")
 

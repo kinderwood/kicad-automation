@@ -1,6 +1,6 @@
 # Connector to Interposer Workflow
 
-Version **0.10.0**, testing release. Supports KiCad **10.0.0 through 10.0.8**.
+Version **0.11.0**, testing release. Supports KiCad **10.0.0 through 10.0.8**.
 Automated compatibility checks run on **10.0.0** and **10.0.8**. [Runtime evidence
 and limitations](../../docs/connector-interposer-implementation.md)
 
@@ -69,6 +69,9 @@ message log holds review and Apply details.
    layer, connector footprint and mounting side. Choose from the project files or use
    **Browse…** for another library. Compatibility checks the footprint identity
    and content, copper layer count, mount side, exit layer and signal pad type.
+   Transition files accept 3 through 30 copper layers and an inner exit layer.
+   Placement requires a matching board. KiCad 10.0.0 and 10.0.8 reject saved
+   boards with an odd copper layer count.
    The saved physical exit layer resolves to the board's current layer name.
    If the transition uses custom pin numbers, choose a symbol with matching pins.
    A transition can serve any netclass. Apply copies the exact file into the project.

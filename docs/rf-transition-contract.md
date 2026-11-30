@@ -178,7 +178,12 @@ transition checks. A source-only annular ring is outside this check.
 
 ## KiCad behavior relevant to the contract
 
-These behaviors were verified on a six-layer board with KiCad 10.0.8.
+At both supported test endpoints (10.0.0 and 10.0.8), KiCad writes a board
+with an odd copper-layer count through the Python API, but rejects the file
+on reload and CLI export. The Designer can capture an odd-layer simulation.
+Workflow placement requires a board KiCad can open with that exact count.
+
+The following geometry behaviors were verified on a six-layer board with KiCad 10.0.8.
 
 - A connected inner layer carries the through-hole pad's regular land.
   On unused inner layers the flood clears the bare barrel. An added

@@ -184,10 +184,15 @@ class ArtifactTests(unittest.TestCase):
         for layers in (["F.Cu", "B.Cu"], ["F.Cu", "In1.Cu", "In2.Cu", "In3.Cu", "In4.Cu", "B.Cu"]):
             with self.subTest(count=len(layers)), self.assertRaisesRegex(ArtifactError, "layer count"):
                 validate_artifact(artifact, layers=layers)
-        for count in (3, 0, 34, "4", True):
+        for count in (2, 31, "4", 4.0, True):
             bad = artifact_fixture()
             bad["compatibility"]["copper_layer_count"] = count
-            with self.subTest(count=count), self.assertRaises(ArtifactError):
+            with self.subTest(count=count), self.assertRaisesRegex(ArtifactError, "integer copper layer count"):
+                validate_artifact(rehash(bad))
+        for layer in (1, 4):
+            bad = artifact_fixture()
+            bad["payload"]["layer_roles"]["signal"] = layer
+            with self.subTest(layer=layer), self.assertRaisesRegex(ArtifactError, "inner copper layer"):
                 validate_artifact(rehash(bad))
 
     def test_required_compatibility_and_non_simple_polygons(self):

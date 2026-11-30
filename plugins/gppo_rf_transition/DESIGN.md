@@ -9,8 +9,8 @@ for connector geometry. [RF transition contract](../../docs/rf-transition-contra
 
 ## Authoring UI
 
-The four steps share the Workflow shell. The proposal shows the active
-transition name and file state above the step list. Label them Transition and
+The four steps share the Workflow shell. Show the active transition name
+and file state above the step list on every page. Label them Transition and
 Status. Give the name the strongest emphasis and the state the next strongest.
 [RF proposal](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=379-2)
 
@@ -18,12 +18,15 @@ Status. Give the name the strongest emphasis and the state the next strongest.
    side, copper layer count, physical exit layer and last saved (file modification
    time). Group New, Open and Duplicate above the table using the installed
    KiCad toolbar icons at the main toolbar size. Set the column filters in a
-   distinct band immediately below their headings. Search Connector by partial
-   part ID. Filter Side by All sides (default), Front or Back. Combine active
-   filters. On the Library folder tab, show the full current folder path beside
-   the folder picker. Let long paths wrap within the available space. Highlight the selected row and bold the
-   open file’s name. Open and Duplicate act on the selected saved row. Disable
-   both when selection is empty, including after filtering out the selection.
+   distinct band immediately below their headings. Search by transition name
+   and partial connector part ID. Offer choices for pin type, layer count and
+   exit. Filter Side by All sides (default), Front or Back. Combine active
+   filters. On the Library folder tab, show the full current path beside the
+   folder picker. Let long paths wrap. Initially use RF Transitions in the
+   user’s Documents folder and remember any folder they choose.
+   Highlight the selected row and bold the open file’s name. Open and Duplicate
+   act on the selected saved row. Disable both when selection is empty, including
+   after filtering out the selection.
    New remains available. Open the selection explicitly or by double-click. Browsing
    and filtering preserve the open transition and its edits.
    **New** takes a name and opens defaults in memory. The row appears after
@@ -32,7 +35,8 @@ Status. Give the name the strongest emphasis and the state the next strongest.
    a new name immediately, adds its row and opens the copy after the write
    succeeds. Keep the current edits safe when switching files.
 2. **Connector.** Locate the specified footprint and select Front or Back.
-   Align the search and filters with their columns. **Pinout** holds the
+   Search by footprint name and filter by library and signal pin type, with
+   each control beneath its column heading. **Pinout** holds the
    signal and ground mapping, defaulting to pads 1 and 2. Keep a failed
    mapping and flag it in the checklist. Navigate when the user clicks the
    finding. Footprint sizing is the responsibility of the footprint author.
@@ -60,31 +64,23 @@ Transitions Library and Connector both use the
 
 **Save** is a window toolbar action. Show **New · unsaved**, **Saved** or
 **Modified** beneath the active name. Enable Save for new or changed content
-that passes blocking checks. Warnings allow saving. Mark all blocking steps
-and keep the current page, focus and scroll position until the user navigates.
+that passes blocking checks. Warnings allow saving. Show each blocking finding
+in its step’s blue checklist and mark every affected step. Keep the current
+page, focus and scroll position until the user navigates.
 An unchanged file keeps its timestamp. Confirm before replacing different
 content. On a write failure, show the destination and reason, keep the edits
 and allow retry or a folder change. Update the saved state only after success.
 
 ### Current implementation
 
-The RF generator and Workflow artifact reader still enforce the older
-even-count range. Update both and exercise a three-layer board (only L2
-exits), an odd intermediate count, both exits on a 30-layer board, and
-rejection of 2 and 31. Exercise board-layer mapping with a matching board
-and rejection on a count mismatch. Verify native odd-count board support
-before promising placement on an odd-layer KiCad board.
+The Transition step currently exposes geometry parameters as JSON beside a
+layer-filtered plan preview. The tab layout and detailed cross-section above
+are still proposals. Layers owns the copper count and signal exit.
 
-The wx dialog exposes the recipe parameters as JSON beside a layer-filtered
-plan preview. Connector selection and mounting side remain visible. The
-optional **Pinout** tab owns the pad mapping. Source inspection runs on
-selection and as the pad mapping is edited. A blocking connector finding
-keeps the selected source and entered values and links to its control.
-Changing the source, side, pinout, parameters or name clears the preview
-and requires revalidation before saving. Opening verifies the saved payload
-and revalidates the loaded form. When the current recipe's source was
-selected directly, saving rechecks its pinned hash. Save an opened
-transition under a new name to duplicate it.
+Opening a saved file checks its integrity and regenerates the payload from the
+pinned recipe. Saving a transition with a directly selected source rechecks
+the footprint hash. A changed or unreadable source flags Connector and
+blocks Save until the source can be checked again.
 
 ### Starting recipe
 
@@ -176,10 +172,10 @@ instances and their UUIDs.
   also carry `value_mm` and `limit_mm`. Warnings are derived on review and are
   absent from the saved artifact.
 - `native.read_base_part(path, signal_pad="1", ground_pad="2", side="front",
-  approved=False)` uses pcbnew for pad geometry and data-only S-expression
+  approved=False, part_id=None)` uses pcbnew for pad geometry and data-only S-expression
   inspection for the exact annular custom primitive, whose shared-pointer
   vector the binding cannot reliably iterate. It pins the source hash,
-  identity and filename together with approval, mount, selected side, pad roles,
+  KiCad library ID and filename together with approval, mount, selected side, pad roles,
   signal geometry, ground annulus diameters and solid ground zone connection.
 - `make_artifact(recipe, name)`, `load_artifact(path, reopen=False)`,
   `artifact_path(directory, name)` and
@@ -188,8 +184,8 @@ instances and their UUIDs.
   explicit overwrite raises `RFExistsError`.
 - `list_library(directory)` sorts rows by name. Each row has `name`,
   `connector` (part ID), `pin_type` (`through-hole` or `SMD`),
-  `copper_layer_count`, `exit_layer`, `last_modified` (filesystem seconds
-  since the epoch), `path` and `error`. An unreadable artifact keeps its file
+  `side` (front or back), `copper_layer_count`, `exit_layer`,
+  `last_modified` (filesystem seconds since the epoch), `path` and `error`. An unreadable artifact keeps its file
   basename as the name, leaves its transition fields empty and gives the reason
   in `error`.
 - `GPPORFTransitionDesignerPlugin` is registered as `PLUGIN` on KiCad import.

@@ -87,7 +87,10 @@ RF transition requirements group locations by netclass, mapped copper layer,
 connector footprint and mounting side. Compatibility uses footprint identity and
 hash, copper layer count, mounting side, exit layer and the signal pad's mounting
 type. The workflow consumes the `gppo.artifact/3.x` envelope with the `gppo.rf/3.0`
-payload. Physical layer numbers resolve to the board's enabled copper layers in
+payload. The accepted copper layer counts are integers from 3 through 30, with
+exits on physical L2 through L(N−1). Placement requires a loadable KiCad board
+with the same count. KiCad 10.0.0 and 10.0.8 reject native odd-layer board files.
+Physical layer numbers resolve to the board's enabled copper layers in
 top-to-bottom order. Saved pin roles bind the approved footprint pads and matching
 symbol pins. The transition uses top-view coordinates on either side and shares
 the connector's position and clock angle. KiCad flips the approved footprint for

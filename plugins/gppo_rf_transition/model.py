@@ -28,6 +28,8 @@ VIA_FILL = "copper"
 # (the through-hole signal pin and through vias), 2.5 mil for a microvia.
 MIN_ANNULAR_RING_MM = {"drilled": 0.127, "microvia": 0.0635}
 MIL_MM = 0.0254  # Exact. Defaults are authored in mils and stored in millimetres.
+MIN_COPPER_LAYERS = 3
+MAX_COPPER_LAYERS = 30
 
 
 FILE_SUFFIX = ".gppo-rf.json"
@@ -44,8 +46,10 @@ class RFExistsError(RFError):
 
 def copper_layers(count):
     """Physical copper layer numbers in top-to-bottom order."""
-    if type(count) is not int or count not in range(2, 33, 2):
-        raise RFError("copper layer count must be an even number from 2 to 32")
+    if type(count) is not int or not MIN_COPPER_LAYERS <= count <= MAX_COPPER_LAYERS:
+        raise RFError(
+            f"copper layer count must be an integer from {MIN_COPPER_LAYERS} to {MAX_COPPER_LAYERS}"
+        )
     return list(range(1, count + 1))
 
 
@@ -732,7 +736,8 @@ def list_library(directory):
 
     The directory itself is the catalog. Each row has ``name``, ``connector``
     (the footprint's part id), ``pin_type`` (``through-hole`` or ``SMD``),
-    ``copper_layer_count``, ``exit_layer``, ``last_modified`` (the file's
+    ``side`` (``front`` or ``back``), ``copper_layer_count``, ``exit_layer``,
+    ``last_modified`` (the file's
     modification time, seconds since the epoch), ``path`` and ``error``. A
     file that cannot be loaded keeps its file name as ``name``, has ``None``
     for the transition fields and carries the reason in ``error``.
@@ -740,7 +745,7 @@ def list_library(directory):
     rows = []
     root = Path(directory)
     for path in sorted(root.glob("*" + FILE_SUFFIX)) if root.is_dir() else []:
-        row = {"name": path.name[:-len(FILE_SUFFIX)], "connector": None, "pin_type": None,
+        row = {"name": path.name[:-len(FILE_SUFFIX)], "connector": None, "pin_type": None, "side": None,
                "copper_layer_count": None, "exit_layer": None, "last_modified": None,
                "path": str(path), "error": None}
         try:
@@ -749,7 +754,7 @@ def list_library(directory):
             if artifact["name"] != row["name"]:
                 raise RFError(f"the file is named for {row['name']} but holds the transition {artifact['name']}")
             compatibility = artifact["compatibility"]
-            row.update(connector=compatibility["part_id"],
+            row.update(connector=compatibility["part_id"], side=compatibility["side"],
                        pin_type="through-hole" if compatibility["mount"] == "PTH" else "SMD",
                        copper_layer_count=compatibility["copper_layer_count"],
                        exit_layer=artifact["payload"]["layer_roles"]["signal"])
