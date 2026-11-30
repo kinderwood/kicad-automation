@@ -166,3 +166,206 @@ def table_search(parent, on_change, width=None):
         search.SetMaxSize((width, -1))
     search.Bind(wx.EVT_TEXT, on_change)
     return search
+
+
+class FilteredTable(wx.Panel):
+    """Compact browser with aligned filters and independent open/selected rows.
+
+    Each column is (key, heading, filter). A string filter is a search hint,
+    a sequence supplies choices (the first means all), and None leaves a gap.
+    The enclosing step scrolls the whole table horizontally as a unit.
+    """
+    def __init__(self, parent, columns, on_selection, on_open):
+        super().__init__(parent, style=wx.BORDER_SIMPLE)
+        self.columns = list(columns)
+        self.on_selection = on_selection
+        self.on_open = on_open
+        self._rows = []
+        self._visible = []
+        self._selected = None
+        self._active = None
+        self._updating = False
+        self.filters = {}
+        self._headings = []
+        self._slots = []
+        palette = ui_palette()
+        layout = wx.BoxSizer(wx.VERTICAL)
+        headings = wx.BoxSizer(wx.HORIZONTAL)
+        band = wx.Panel(self)
+        band.SetBackgroundColour(palette.info)
+        filters = wx.BoxSizer(wx.HORIZONTAL)
+        self._bold = self.GetFont().Bold()
+        for key, title, spec in self.columns:
+            heading = TableTextCell(self, title, bold=True, background=palette.panel)
+            self._headings.append(heading)
+            headings.Add(heading, 0, wx.EXPAND)
+            slot = wx.Panel(band)
+            slot.SetBackgroundColour(palette.info)
+            self._slots.append(slot)
+            filters.Add(slot, 0, wx.EXPAND)
+            if spec is None:
+                continue
+            if isinstance(spec, str):
+                control = table_search(slot, self._filter_event)
+                control.SetDescriptiveText(spec)
+            else:
+                control = wx.Choice(slot, choices=list(spec))
+                control.SetSelection(0)
+                control.Bind(wx.EVT_CHOICE, self._filter_event)
+            control.SetName(title + ' filter')
+            self.filters[key] = control
+            inset = wx.BoxSizer(wx.VERTICAL)
+            inset.Add(control, 0, wx.EXPAND | wx.LEFT | wx.RIGHT, self.FromDIP(4))
+            wrapper = wx.BoxSizer(wx.VERTICAL)
+            wrapper.Add(inset, 0, wx.EXPAND | wx.TOP | wx.BOTTOM, self.FromDIP(5))
+            slot.SetSizer(wrapper)
+        band.SetSizer(filters)
+        layout.Add(headings)
+        layout.Add(band, 0, wx.EXPAND)
+        self.results = wx.ListCtrl(
+            self, style=wx.LC_REPORT | wx.LC_NO_HEADER | wx.LC_SINGLE_SEL |
+                        wx.LC_HRULES | wx.LC_VRULES | wx.BORDER_NONE)
+        for index, (_, heading, _) in enumerate(self.columns):
+            self.results.InsertColumn(index, heading)
+        self.results.Bind(wx.EVT_LIST_ITEM_SELECTED, self._selection_event)
+        self.results.Bind(wx.EVT_LIST_ITEM_DESELECTED, self._selection_event)
+        self.results.Bind(wx.EVT_LIST_ITEM_ACTIVATED, self._open_event)
+        self.results.Bind(wx.EVT_MOTION, self._tooltip)
+        layout.Add(self.results, 0, wx.EXPAND)
+        self.SetSizer(layout)
+        self.set_rows([])
+
+    @property
+    def selected_key(self):
+        return self._selected
+
+    def set_rows(self, rows):
+        self._rows = list(rows)
+        self._measure_columns()
+        self._refilter()
+
+    def set_filter_choices(self, key, choices):
+        control = self.filters[key]
+        previous = control.GetStringSelection()
+        control.Set(list(choices))
+        if not control.SetStringSelection(previous) and control.GetCount():
+            control.SetSelection(0)
+        self._measure_columns()
+        self._refilter()
+
+    def set_active(self, key):
+        self._active = key
+        for index, (item_key, _) in enumerate(self._visible):
+            self.results.SetItemFont(index, self._bold if item_key == key else self.GetFont())
+
+    def _measure_columns(self):
+        dc = wx.ClientDC(self)
+        dc.SetFont(self._bold)
+        self._widths = []
+        for index, (key, title, spec) in enumerate(self.columns):
+            values = [str(row.get(key, '')) for _, row in self._rows]
+            minimum = dc.GetTextExtent(title).width + self.FromDIP(18)
+            control = self.filters.get(key)
+            if control:
+                if isinstance(spec, str):
+                    minimum = max(minimum, dc.GetTextExtent(spec).width + self.FromDIP(68))
+                else:
+                    minimum = max(minimum, control.GetBestSize().width + self.FromDIP(8))
+            limit = self.FromDIP(256 if isinstance(spec, str) else 160)
+            measured = max((dc.GetTextExtent(v).width for v in values), default=0)
+            width = max(minimum, min(limit, measured + self.FromDIP(16)))
+            self._widths.append(width)
+            self._headings[index].SetMinSize((width, self.FromDIP(32)))
+            self._slots[index].SetMinSize((width, -1))
+            self.results.SetColumnWidth(index, width)
+
+    def _filter_event(self, event):
+        self._refilter()
+        event.Skip()
+
+    def _refilter(self):
+        terms = {}
+        for key, control in self.filters.items():
+            if isinstance(control, wx.Choice):
+                if control.GetSelection() > 0:
+                    terms[key] = (control.GetStringSelection().casefold(), False)
+            elif control.GetValue().strip():
+                terms[key] = (control.GetValue().strip().casefold(), True)
+        self._visible = []
+        for item_key, row in self._rows:
+            for key, (term, partial) in terms.items():
+                value = str(row.get(key, '')).casefold()
+                matches = term in value if partial else term == value
+                if not matches:
+                    break
+            else:
+                self._visible.append((item_key, row))
+        previous = self._selected
+        self._selected = None
+        self._updating = True
+        self.results.Freeze()
+        try:
+            self.results.DeleteAllItems()
+            palette = ui_palette()
+            for index, (key, row) in enumerate(self._visible):
+                self.results.InsertItem(index, str(row.get(self.columns[0][0], '')))
+                for col, (field, _, _) in enumerate(self.columns[1:], 1):
+                    self.results.SetItem(index, col, str(row.get(field, '')))
+                self.results.SetItemBackgroundColour(index, palette.alternate if index % 2 else palette.window)
+                if key == self._active:
+                    self.results.SetItemFont(index, self._bold)
+                if key == previous:
+                    self.results.Select(index)
+                    self._selected = key
+            self._fit_height()
+        finally:
+            self.results.Thaw()
+            self._updating = False
+        if previous != self._selected:
+            self.on_selection(self._selected)
+
+    def _fit_height(self):
+        height = (self.results.GetItemRect(0).height if self._visible else 0)
+        height = max(height, self.GetCharHeight() + self.FromDIP(6))
+        available = wx.GetClientDisplayRect().height
+        limit = max(1, min(12, int(available / 3 / height)))
+        rows = max(1, min(limit, len(self._visible)))
+        scrollbar = wx.SystemSettings.GetMetric(wx.SYS_VSCROLL_X) if len(self._visible) > rows else 0
+        self.results.SetMinSize((sum(self._widths) + max(0, scrollbar), rows * height + 2))
+        self.SetMinClientSize(self.GetSizer().CalcMin())
+        self.Layout()
+        self.GetParent().Layout()
+
+    def _selection_event(self, event):
+        if not self._updating:
+            index = self.results.GetFirstSelected()
+            key = self._visible[index][0] if 0 <= index < len(self._visible) else None
+            if key != self._selected:
+                self._selected = key
+                self.on_selection(key)
+        event.Skip()
+
+    def _open_event(self, event):
+        index = event.GetIndex()
+        if 0 <= index < len(self._visible):
+            self.on_open(self._visible[index][0])
+
+    def _tooltip(self, event):
+        point = event.GetPosition()
+        index, _ = self.results.HitTest(point)
+        text = ''
+        x = 0
+        if 0 <= index < len(self._visible):
+            key, row = self._visible[index]
+            dc = wx.ClientDC(self.results)
+            dc.SetFont(self._bold if key == self._active else self.GetFont())
+            for (field, _, _), width in zip(self.columns, self._widths):
+                if x <= point.x < x + width:
+                    value = str(row.get(field, ''))
+                    if dc.GetTextExtent(value).width > width - self.FromDIP(12):
+                        text = value
+                    break
+                x += width
+        if self.results.GetToolTipText() != text:
+            self.results.SetToolTip(text)
+        event.Skip()

@@ -10,7 +10,7 @@ shell. The BGA wizard uses KiCad’s own wizard interface.
 | `appearance` | System palette, clipped-text detection and painted status glyphs |
 | `icons` | Light and dark toolbar artwork from the running KiCad installation |
 | `status` | Checklist rows and their four display states, usable without wx |
-| `tables` | Assignment-cell rendering, read-only cells, table surfaces, search controls and content-based column sizing |
+| `tables` | FilteredTable browser, assignment-cell rendering, read-only cells, search controls and content-based column sizing |
 
 ## Use from a plugin
 

@@ -13,11 +13,11 @@ same interaction recurs. Today’s Workflow has a search field above its
 assignment tables. The RF browsers share a tinted filter band directly beneath the headings.
 Each control fills its column with a 4-unit inset on each side and 5 above
 and below at the design scale. The band extends across unfiltered columns.
-When that browser is implemented, put header/filter alignment, shared column
-widths, scrolling, full-row selection and overflow handling here. Supply the
-rows, filter values and matching predicates from the plugin. Prove the
-composite first on Transitions Library against its frame, then use it on
-Connector.
+FilteredTable owns header/filter alignment, column widths, full-row
+selection and clipped-value tooltips. The step scrolls the whole table
+horizontally. Results scroll vertically beneath the filters. The plugin
+supplies the rows, filter choices and identity of the open item. Review the
+composite on Transitions Library against its frame before using it on Connector.
 
 ## Initial acceptance
 
