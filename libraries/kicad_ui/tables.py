@@ -69,8 +69,8 @@ class AssignmentRenderer(grid.GridCellStringRenderer):
 
 class TableTextCell(wx.Panel):
     """Vertically aligned read-only cell for a composed native table."""
-    def __init__(self, parent, label='', bold=False, background=None):
-        super().__init__(parent, style=wx.BORDER_SIMPLE)
+    def __init__(self, parent, label='', bold=False, background=None, style=wx.BORDER_SIMPLE):
+        super().__init__(parent, style=style)
         self.text = wx.StaticText(self, label=label, style=wx.ST_ELLIPSIZE_END)
         if bold:
             font = self.text.GetFont()
@@ -190,15 +190,19 @@ class FilteredTable(wx.Panel):
         self._slots = []
         palette = ui_palette()
         layout = wx.BoxSizer(wx.VERTICAL)
+        self._header = header = wx.Panel(self)
+        header.SetBackgroundColour(wx.SystemSettings.GetColour(wx.SYS_COLOUR_3DSHADOW))
         headings = wx.BoxSizer(wx.HORIZONTAL)
-        band = wx.Panel(self)
+        header.SetSizer(headings)
+        self._band = band = wx.Panel(self)
         band.SetBackgroundColour(palette.info)
         filters = wx.BoxSizer(wx.HORIZONTAL)
         self._bold = self.GetFont().Bold()
         for key, title, spec in self.columns:
-            heading = TableTextCell(self, title, bold=True, background=palette.panel)
+            heading = TableTextCell(header, title, bold=True, background=palette.panel,
+                                    style=wx.BORDER_NONE)
             self._headings.append(heading)
-            headings.Add(heading, 0, wx.EXPAND)
+            headings.Add(heading, 0, wx.EXPAND | wx.RIGHT | wx.BOTTOM, 1)
             slot = wx.Panel(band)
             slot.SetBackgroundColour(palette.info)
             self._slots.append(slot)
@@ -220,7 +224,7 @@ class FilteredTable(wx.Panel):
             wrapper.Add(inset, 0, wx.EXPAND | wx.TOP | wx.BOTTOM, self.FromDIP(5))
             slot.SetSizer(wrapper)
         band.SetSizer(filters)
-        layout.Add(headings)
+        layout.Add(header)
         layout.Add(band, 0, wx.EXPAND)
         self.results = wx.ListCtrl(
             self, style=wx.LC_REPORT | wx.LC_NO_HEADER | wx.LC_SINGLE_SEL |
@@ -234,6 +238,19 @@ class FilteredTable(wx.Panel):
         layout.Add(self.results, 0, wx.EXPAND)
         self.SetSizer(layout)
         self.set_rows([])
+        self.Bind(wx.EVT_SYS_COLOUR_CHANGED, self._theme_changed)
+
+    def _theme_changed(self, event):
+        palette = ui_palette()
+        self._header.SetBackgroundColour(wx.SystemSettings.GetColour(wx.SYS_COLOUR_3DSHADOW))
+        self._band.SetBackgroundColour(palette.info)
+        for heading, slot in zip(self._headings, self._slots):
+            heading.set_colours(palette.panel, palette.text)
+            slot.SetBackgroundColour(palette.info)
+        for index in range(self.results.GetItemCount()):
+            self.results.SetItemBackgroundColour(index, palette.alternate if index % 2 else palette.window)
+        self.Refresh()
+        event.Skip()
 
     @property
     def selected_key(self):
@@ -275,7 +292,7 @@ class FilteredTable(wx.Panel):
             measured = max((dc.GetTextExtent(v).width for v in values), default=0)
             width = max(minimum, min(limit, measured + self.FromDIP(16)))
             self._widths.append(width)
-            self._headings[index].SetMinSize((width, self.FromDIP(32)))
+            self._headings[index].SetMinSize((width - 1, self.FromDIP(32) - 1))
             self._slots[index].SetMinSize((width, -1))
             self.results.SetColumnWidth(index, width)
 

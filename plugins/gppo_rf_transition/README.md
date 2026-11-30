@@ -5,39 +5,32 @@ librarians to author reusable transition geometry from approved connector
 footprints. Version **0.7.1** is a testing build. Supported KiCad versions run
 from **10.0.0 through 10.0.8**, with automated validation at both endpoints.
 
-Install its independent PCM package or copy this directory into KiCad's
-scripting `plugins` directory. Restart PCB Editor and choose
+Install the built package for this plugin through PCM. For a manual installation,
+use the contents of the built ZIP, which includes its private UI library. Restart PCB Editor and choose
 **Tools → External Plugins → GPPO RF Transition Designer**. The Designer
 saves transition files and reads source footprints. It needs no other
 plugin.
 
 ## Author a transition
 
-1. Choose **Select approved GPPO…** and open a librarian-approved
-   front-authored `.kicad_mod`. Choose **Front** or **Back** in **Mounting
-   side** for the same source. **Pinout** starts with pad 1 for signal and
-   pad 2 for ground. If the source uses other identifiers, click the
-   finding in the blue connector box to edit the relevant setting.
-2. Edit the parameter JSON on **Recipe**. The first valid source selection
-   supplies its starting via settings and ring radius. Subsequent source
-   and side changes preserve the entered parameters for review.
-3. Enter a **Name** and choose **Validate / Preview**. Select a layer to
-   inspect the saved geometry on it. The arrow shows the default clock's
-   exit direction. Resolve any blocking finding before saving. Warnings
-   appear in the report and permit saving. Revalidate after editing the
-   recipe or name.
-4. Choose **Save…** and select your library directory. The Designer writes
-   `<name>.gppo-rf.json`. A name starts with an ASCII letter or digit and can
-   contain up to 128 ASCII letters, digits, periods, underscores or hyphens.
-   Confirm before replacing different content under an existing name.
-   Saving identical content preserves the file and its modification time.
+1. On **Transitions Library**, choose **New** and enter a name, or select a
+   saved row and choose **Open**. Double-clicking a row also opens it. The
+   bold row is the open file. The selection determines which saved file
+   Open and Duplicate act on. Duplicate writes and opens a named copy.
+2. The **Library folder** tab shows the save location. It starts in
+   **RF Transitions** under Documents and remembers the folder you choose.
+3. Select the front-authored connector footprint in the existing editor,
+   choose its mounting side and enter the recipe parameters. Pinout defaults
+   to pad 1 for signal and pad 2 for ground. Choose **Validate / Preview**
+   to inspect the geometry. The editor uses millimetres.
+4. Use toolbar **Save** to write the transition into the library. A new
+   transition appears in the list after its first successful save. Confirm
+   before replacing different content. An unchanged file keeps its timestamp.
 
-Use **Open transition…** to check integrity, regenerate the saved payload
-and reopen the recipe. Save under the same name to update it or under a new
-name to make a duplicate. To edit a reopened transition's pin mapping,
-select its source footprint so the Designer can recheck the mapping. The
-file's modification time is its last-saved time. The Connector to Interposer
-Workflow places the source footprint and the saved transition.
+A transition file is named `<name>.gppo-rf.json`. Names start with an ASCII
+letter or digit and may contain up to 128 ASCII letters, digits, periods,
+underscores or hyphens. The Connector to Interposer Workflow places the
+source footprint and the saved transition.
 
 ## Recipe settings
 

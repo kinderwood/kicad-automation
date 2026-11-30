@@ -94,16 +94,12 @@ cross-section. Draw the signal path again once the user chooses a valid exit.
 
 ### Current implementation
 
-The wx dialog exposes the recipe parameters as JSON beside a layer-filtered
-plan preview. Connector selection and mounting side remain visible. The
-optional **Pinout** tab owns the pad mapping. Source inspection runs on
-selection and as the pad mapping is edited. A blocking connector finding
-keeps the selected source and entered values and links to its control.
-Changing the source, side, pinout, parameters or name clears the preview
-and requires revalidation before saving. Opening verifies the saved payload
-and revalidates the loaded form. When the current recipe's source was
-selected directly, saving rechecks its pinned hash. Save an opened
-transition under a new name to duplicate it.
+Transitions Library uses the shared shell and filtered table. The remaining
+steps still use the existing recipe editor, including source selection, pin
+mapping, the parameter JSON and a layer-filtered preview. Source inspection
+runs when the source or pin mapping changes. Opening a transition verifies
+its saved payload. Saving a recipe with a directly selected footprint
+rechecks the source hash.
 
 ### Starting recipe
 
