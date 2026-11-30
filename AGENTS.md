@@ -32,11 +32,9 @@ Support KiCad 10.0.0 through 10.0.8. Run compatibility tests on 10.0.0 and
 
 ## UI design
 
-Use Figma for screens, components, visual states and design alternatives.
-The Workflow Spec pages guide implementation. The RF Designer proposal is
-for exploring the UI. Keep agreed behavior in the tool’s DESIGN.md, usage in
-its README, and cross-tool RF geometry rules in the shared contract. Git
-preserves change history. Update the document that owns a rule once.
+Read the [family UI guide](docs/plugin-ui.md) and the tool’s DESIGN.md before
+designing or changing its interface. The Workflow Spec pages guide implementation.
+The RF Designer proposal is exploratory.
 
 ## Environment and validation
 

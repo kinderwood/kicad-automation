@@ -1,9 +1,11 @@
 # GPPO RF Transition Designer design
 
-The Designer is a librarian authoring tool. It reads approved base
-footprints, validates recipes, previews generated geometry and saves
-data-only library files. The [RF transition contract](../../docs/rf-transition-contract.md)
-defines the physical geometry and the Workflow's placement responsibilities.
+Mechanical engineering and system architecture specify the connector. RF
+engineering optimizes the transition in simulation. The Designer captures
+that geometry for the PCB library and checks whether it can be laid out.
+A finding should identify the geometry and violated limit so the engineer
+can revise the simulation constraints. The footprint is the primary source
+for connector geometry. [RF transition contract](../../docs/rf-transition-contract.md)
 
 ## Authoring UI
 
@@ -15,10 +17,14 @@ treatments remain exploratory. [RF Transition Designer proposal](https://www.fig
    metadata. Show **Name**, **Connector**, **Signal pin type**, **# PCB layers**,
    **Signal layer** and **Last saved**. Use the file's modification time
    for **Last saved**. Keep previews and thumbnails out of the library.
-   Provide **New** and **Duplicate** and set the name here. Duplicating
+   Provide **New** and **Duplicate** and set the name here. Their dialogs need
+   the name, actions and, for Duplicate, the source identity. Duplicating
    copies the settings, retains incompatible values and shows validation
    errors so the librarian can resolve them.
-2. **Connector.** Select a librarian-approved source footprint. Show the mounting side here, defaulting to front. Keep the pad mapping
+2. **Connector.** Locate the specified footprint by identity and choose the mounting
+   side, defaulting to front. Hole, land and ground-pad dimensions belong
+   to the source footprint. Surface specific dimensions when a check fails.
+   Keep the pad mapping
    on **Pinout**, with pad 1 for signal and pad 2 for ground. If the mapping
    fails inspection, keep the selection and mapping, show a red X in the
    blue checklist box, and take the user to the offending setting when they

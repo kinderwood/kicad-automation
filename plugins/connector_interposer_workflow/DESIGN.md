@@ -16,49 +16,25 @@ the current platform's appearance and KiCad conventions. [Figma design file](htt
 - Review changes and Apply / results.
   [Spec — Finish](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=325-2)
 
-Use `Proposal — <topic>` pages for exploration and approved **Spec** frames
-for implementation. Leave **Reference** and **Archive** intact. Build recurring
-controls from **Components** instances, identify their code counterparts in the
-component descriptions, and use **Foundations** variables named to match
-`ui_palette()`. Keep affected frames and shipped wording in sync when changing
-the UI. Compare rendered screenshots of changed steps against their specs
-before release. Keep durable decisions, deliberate deviations and verified
-outcomes in the repository. [Visual review procedure](../../docs/development-environment.md#native-gui-validation)
+Apply the [family UI guide](../../docs/plugin-ui.md). The Workflow shell has
+these additional conventions:
 
-- Give each step one task. Keep buttons and shared tab controls in place,
-  with stable labels and behaviour. Each step scrolls within its own area.
-  The modeless window opens at 1280 × 800 when the active display permits.
-- Keep window actions in the toolbar. Use KiCad's icons from the running
-  installation and wx stock art as a fallback. Follow KiCad's hover and
-  pressed feedback. Keep the step area stable when the message log opens.
-- Give each step one status icon and one About checklist line per concern.
-  Green check means complete, red X means a problem or a required missing
-  value, yellow exclamation means a nonblocking issue for a final board, and
-  gray dash means optional. Update the checklist and icon as edits commit.
-  A checklist click brings its control into view and briefly outlines it.
-- Mark an invalid entry or mismatched count in place. Put the reason and
-  corrective action in its tooltip and the message log. Use pop-ups for
-  blocking failures. Keep full records and raw data in the message log.
-- Use the system selection highlight and semantic theme colours. Refresh
-  custom surfaces when wx reports a system-colour change. Use the shared
-  dark drawing surface and `PREVIEW_*` colours for geometry previews in both
-  themes. Standalone dropdowns keep their native grey appearance pending
-  usability testing.
-- Distinguish interactive assignment cells from readouts. Give assignment
-  cells a persistent affordance and a reserved slot for the missing or
-  conflict marker. One click, Space or Enter opens a native picker or menu.
-  Dismissal leaves the prior mapping intact. A footprint menu starts with
-  **Clear assignment**, so wx can distinguish an empty mapping from a
-  single available footprint.
-- Value-entry cells open a native editor on one click. Commit complete
-  input on Enter, focus departure, unit selection or cell navigation as
-  applicable, with one refresh per edit. Size editors for native GTK and
-  Windows controls. Show full values on hover when clipped. Measure table
-  widths from their contents, with bounds for long values.
-- Keep editable linear units with their values. A typed suffix changes the
-  field's unit on commit. Store geometry in millimetres and convert at the
-  boundary. Placement readouts follow the toolbar's mm, in or mil setting
-  and retain coordinate precision.
+- Open the modeless window at 1280 × 800 when the display permits. Each step
+  scrolls within its own area. Opening Messages keeps the step area stable.
+- Use icons from the running KiCad installation with wx stock art as a fallback.
+  Match KiCad hover and pressed feedback. Refresh custom surfaces on a system
+  colour change. Previews use the dark drawing surface and `PREVIEW_*` colours
+  in both themes. Standalone dropdowns keep their native grey appearance.
+- Components name their code counterparts. Foundations colour variables match
+  `ui_palette()`. Check the text and screenshot of the relevant Spec frame.
+- Assignment cells reserve a marker slot. The footprint picker starts with
+  **Clear assignment**. Size editors for GTK and Windows, and bound table
+  widths for long values. Commit on Enter, focus departure, unit selection
+  or navigation as applicable.
+- Placement readouts follow the toolbar’s mm, in or mil setting. Store geometry
+  in millimetres and convert at the boundary.
+
+[Native visual review procedure](../../docs/development-environment.md#native-gui-validation)
 
 ## State and ownership
 
