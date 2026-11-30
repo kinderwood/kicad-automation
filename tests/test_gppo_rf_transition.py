@@ -782,7 +782,6 @@ class RFRecipeTests(unittest.TestCase):
             smd = rf.save_artifact(library, rf.make_artifact(self.recipe(), "b-smd"))
             recipe = self.pth_recipe()
             resize(recipe, 6, 4)
-            recipe["dependencies"]["base_part"]["side"] = "back"
             pth = rf.save_artifact(library, rf.make_artifact(recipe, "A-through"))
             os.utime(smd, ns=(5_000_000_000, 5_000_000_000))
             os.utime(pth, ns=(7_500_000_000, 7_500_000_000))
@@ -797,21 +796,20 @@ class RFRecipeTests(unittest.TestCase):
             rows = rf.list_library(library)
             self.assertEqual([row["name"] for row in rows],
                              ["A-through", "b-smd", "broken", "misnamed", "tampered"])
-            self.assertEqual(set(rows[0]), {"name", "connector", "pin_type", "side", "copper_layer_count",
+            self.assertEqual(set(rows[0]), {"name", "connector", "pin_type", "copper_layer_count",
                                             "exit_layer", "last_modified", "path", "error"})
             self.assertEqual(rows[0], {
-                "name": "A-through", "side": "back", "connector": "Approved:GPPO", "pin_type": "through-hole",
+                "name": "A-through", "connector": "Approved:GPPO", "pin_type": "through-hole",
                 "copper_layer_count": 6, "exit_layer": 4, "last_modified": 7.5,
                 "path": str(pth), "error": None})
             self.assertEqual(rows[1], {
-                "name": "b-smd", "side": "front", "connector": "Approved:GPPO", "pin_type": "SMD",
+                "name": "b-smd", "connector": "Approved:GPPO", "pin_type": "SMD",
                 "copper_layer_count": 4, "exit_layer": 3, "last_modified": 5.0,
                 "path": str(smd), "error": None})
             # Files that fail to load are listed with the reason.
             for row, message in zip(rows[2:], ("cannot read RF transition", "holds the transition other-name",
                                                "integrity failure")):
                 self.assertIn(message, row["error"])
-                self.assertIsNone(row["side"])
                 self.assertEqual((row["connector"], row["pin_type"], row["copper_layer_count"],
                                   row["exit_layer"]), (None, None, None, None))
                 self.assertIsNotNone(row["last_modified"])
@@ -1045,191 +1043,94 @@ class RFNativeTests(unittest.TestCase):
             self.assertEqual(objects(payload, purpose="ground-disc")[0]["layer"], 2)
             self.assertEqual([o["layer"] for o in objects(payload, purpose="signal-overlay")], [3])
 
-    @unittest.skipUnless(os.environ.get("DISPLAY"), "native wx Designer requires a display")
-    def test_native_dialog_library_save_and_switching(self):
-        from unittest.mock import patch
-
+    @unittest.skipUnless(os.environ.get("DISPLAY"), "native wx preview requires a display")
+    def test_native_dialog_validation_and_stale_publication_gate(self):
         import wx
         from gppo_rf_transition.plugin import RFDesignerDialog
-
         app = wx.GetApp() or wx.App(False)
-        with tempfile.TemporaryDirectory() as temporary:
-            library = Path(temporary)
-            front_recipe = wide_ring(rf.default_recipe(smd_part()))
-            part = {**pth_part(), "part_id": "Approved:Alternate", "side": "back"}
-            back_recipe = rf.default_recipe(part)
-            front = rf.save_artifact(library, rf.make_artifact(front_recipe, "launch-front"))
-            back = rf.save_artifact(library, rf.make_artifact(back_recipe, "launch-back"))
-            dialog = RFDesignerDialog(library_directory=library)
-            try:
-                dialog.Show()
-                app.Yield()
-                table = dialog.library.table
-                self.assertEqual(len(table.rows.rows), 2)
-                self.assertFalse(dialog.save.IsEnabled())
-                self.assertFalse(dialog.library.open_button.IsEnabled())
-                self.assertFalse(dialog.library.duplicate_button.IsEnabled())
-                self.assertTrue(dialog.library.new_button.IsEnabled())
-                self.assertEqual(table.filters[3].GetStringSelection(), "All sides")
+        dialog = RFDesignerDialog()
+        try:
+            dialog.Show()
+            app.Yield()
+            self.assertFalse(dialog.save.IsEnabled())
+            dialog.set_recipe(wide_ring(rf.default_recipe(smd_part())))
+            dialog.name.SetValue("launch-L3")
+            dialog.validate(None)
+            app.Yield()
+            self.assertTrue(dialog.save.IsEnabled(), dialog.report.GetValue())
+            self.assertTrue(dialog.preview.payload)
+            # A warning is shown in the report and does not block publication.
+            self.assertIn("1 warnings", dialog.report.GetValue())
+            self.assertIn("WARNING · ground disc: the ground ring does not land", dialog.report.GetValue())
+            self.assertEqual(dialog.save.GetLabel(), "Save…")
+            self.assertEqual(dialog.validated[2]["name"], "launch-L3")
+            # A new name on the loaded recipe is a duplicate; any edit of the
+            # name or the recipe needs a fresh validation before saving.
+            dialog.name.SetValue("launch-L3-copy")
+            app.Yield()
+            self.assertFalse(dialog.save.IsEnabled())
+            dialog.validate(None)
+            self.assertTrue(dialog.save.IsEnabled())
+            self.assertEqual(dialog.validated[2]["name"], "launch-L3-copy")
+            self.assertEqual(dialog.validated[2]["recipe"]["parameters"], json.loads(dialog.editor.GetValue()))
+            dialog.name.SetValue("")
+            dialog.validate(None)
+            self.assertIn("BLOCKED", dialog.report.GetValue())
+            self.assertIn("transition name", dialog.report.GetValue())
+            dialog.name.SetValue("launch-L3")
+            dialog.editor.SetValue("{}")
+            app.Yield()
+            self.assertFalse(dialog.save.IsEnabled())
+            dialog.validate(None)
+            self.assertIn("BLOCKED", dialog.report.GetValue())
 
-                with patch.object(dialog, "_name_dialog", return_value="new-L3"):
-                    dialog.new_transition()
-                self.assertEqual(dialog.status, "New · unsaved")
-                self.assertEqual(dialog.transition_name.GetLabel(), "new-L3")
-                self.assertEqual(len(table.rows.rows), 2)
-                self.assertFalse(dialog.save.IsEnabled())
-                dialog.connector.set_part(smd_part())
-                dialog.transition.set_parameters(front_recipe["parameters"])
-                dialog.update_document()
-                self.assertTrue(dialog.save.IsEnabled(), dialog.transition.report.GetValue())
-                self.assertIn("WARNING · ground disc: the ground ring does not land",
-                              dialog.transition.report.GetValue())
-                self.assertTrue(dialog.transition.preview.payload)
-                self.assertTrue(dialog.save_transition())
-                saved = rf.artifact_path(library, "new-L3")
-                self.assertEqual(dialog.status, "Saved")
-                self.assertEqual(table.rows.active, saved)
-                self.assertEqual(len(table.rows.rows), 3)
-                self.assertEqual(rf.load_artifact(saved)["recipe"], front_recipe)
-                timestamp = saved.stat().st_mtime_ns
-                self.assertFalse(dialog.save_transition())
-                self.assertEqual(saved.stat().st_mtime_ns, timestamp)
-
-                dialog.show_step(3)
-                editor = dialog.transition.editor
-                parameters = json.loads(editor.GetValue())
-                parameters["clock_deg"] = 15
-                editor.SetValue(json.dumps(parameters))
-                self.assertEqual(dialog.status, "Modified")
-                self.assertTrue(dialog.save.IsEnabled())
-                editor.SetFocus()
-                with (patch("gppo_rf_transition.ui.save_artifact", side_effect=OSError("Write denied")),
-                      patch.object(dialog, "_message") as message):
-                    self.assertFalse(dialog.save_transition())
-                    self.assertIn(str(saved), message.call_args.args[0])
-                    self.assertIn("Write denied", message.call_args.args[0])
-                self.assertEqual(dialog.status, "Modified")
-                self.assertTrue(dialog.save.IsEnabled())
-                self.assertEqual(dialog.book.GetSelection(), 3)
-                self.assertIs(wx.Window.FindFocus(), editor)
-                self.assertEqual(json.loads(editor.GetValue()), parameters)
-                self.assertEqual(saved.stat().st_mtime_ns, timestamp)
-
-                dialog.show_step(0)
-                table.select(front)
-                dialog.library._update_actions(table.selection())
-                self.assertTrue(dialog.library.open_button.IsEnabled())
-                self.assertTrue(dialog.library.duplicate_button.IsEnabled())
-                table.filters[1].SetValue("alternate")
-                self.assertEqual([row[0] for row in table.rows.rows], [back])
-                self.assertIsNone(table.selection())
-                self.assertFalse(dialog.library.open_button.IsEnabled())
-                self.assertFalse(dialog.library.duplicate_button.IsEnabled())
-                table.filters[3].SetStringSelection("Front")
-                dialog.library._filter()
-                self.assertEqual(table.rows.rows, [])
-                table.filters[3].SetStringSelection("Back")
-                dialog.library._filter()
-                self.assertEqual([row[0] for row in table.rows.rows], [back])
-                self.assertEqual(dialog.active_path, saved)
-                self.assertEqual(dialog.status, "Modified")
-                self.assertEqual(json.loads(editor.GetValue()), parameters)
-
-                with patch.object(dialog, "_can_switch", return_value=False):
-                    dialog.open_transition(back)
-                self.assertEqual(dialog.active_path, saved)
-                self.assertEqual(dialog.status, "Modified")
-                table.filters[1].SetValue("")
-                table.filters[3].SetStringSelection("All sides")
-                dialog.library._filter()
-                with (patch.object(dialog, "_name_dialog", return_value="new-L3-copy"),
-                      patch.object(dialog, "_can_switch", side_effect=dialog.save_transition),
-                      patch("gppo_rf_transition.ui.wx.MessageBox", return_value=wx.YES)):
-                    dialog.duplicate_transition(saved)
-                copy = rf.artifact_path(library, "new-L3-copy")
-                self.assertEqual(dialog.active_path, copy)
-                self.assertEqual(dialog.status, "Saved")
-                self.assertEqual(rf.load_artifact(copy)["recipe"], rf.load_artifact(saved)["recipe"])
-                self.assertEqual(rf.load_artifact(copy)["recipe"]["parameters"]["clock_deg"], 15)
-
-                table.select(back)
-                dialog.open_transition(table.selection())
-                self.assertEqual(table.rows.active, back)
-                self.assertEqual(dialog.file_status.GetLabel(), "Saved")
-                self.assertEqual(dialog.candidate["recipe"], back_recipe)
-            finally:
-                dialog.Destroy()
-                app.Yield()
-
-    @unittest.skipUnless(os.environ.get("DISPLAY"), "native wx Designer requires a display")
-    def test_native_dialog_preserves_and_routes_blocking_findings(self):
-        from unittest.mock import patch
-
-        import wx
-        from gppo_rf_transition.plugin import RFDesignerDialog
-
-        app = wx.GetApp() or wx.App(False)
-        with tempfile.TemporaryDirectory() as temporary:
-            library = Path(temporary)
-            dialog = RFDesignerDialog(library_directory=library)
-            try:
-                dialog.Show()
-                app.Yield()
-                with patch.object(dialog, "_name_dialog", return_value="launch-L3"):
-                    dialog.new_transition()
+            dialog.set_recipe(rf.default_recipe())
+            self.assertEqual(dialog.mount_side.GetStringSelection(), "Front")
+            with tempfile.TemporaryDirectory() as temporary:
                 path = self.write_footprint(
-                    library / "Approved.pretty", "renumbered",
+                    Path(temporary) / "Approved.pretty", "renumbered",
                     '(pad "S" smd circle (at 0 0) (size 0.45 0.45) (layers "F.Cu" "F.Mask" "F.Paste"))',
                     self.GROUND.replace('"2"', '"G"'))
-                connector = dialog.connector
-                connector.set_source(path)
-                signal, ground = (connector.pin_fields[role] for role in ("signal", "ground"))
-                self.assertEqual((signal.GetValue(), ground.GetValue()), ("1", "2"))
-                self.assertEqual(dialog.step_list.statuses[1], "error")
+                dialog.set_source(path)
+                self.assertEqual(dialog.base_path, path)
+                self.assertEqual(dialog.signal_pin.GetValue(), "1")
+                self.assertEqual(dialog.ground_pin.GetValue(), "2")
+                self.assertEqual(dialog.source_icon.GetLabel(), "✕")
+                self.assertIn(path.name, dialog.source_status.GetLabel())
                 self.assertFalse(dialog.save.IsEnabled())
-                dialog._focus_finding(1, dialog.findings[1][0][2])
+                dialog.open_source_finding(None)
                 app.Yield()
-                self.assertEqual(connector.tabs.GetSelection(), 1)
-                self.assertEqual(signal.GetSelection(), (0, 1))
-                signal.SetValue("S")
-                self.assertEqual(dialog.step_list.statuses[1], "error")
-                dialog._focus_finding(1, dialog.findings[1][0][2])
-                app.Yield()
-                self.assertEqual(ground.GetSelection(), (0, 1))
-                ground.SetValue("G")
-                self.assertEqual(dialog.step_list.statuses[1], "done")
-                self.assertTrue(dialog.save.IsEnabled(), dialog.transition.report.GetValue())
-                self.assertEqual(dialog.candidate["payload"]["pin_roles"], {"signal": "S", "ground": "G"})
+                self.assertEqual(dialog.pages.GetSelection(), dialog.pinout_page)
+                self.assertEqual(dialog.signal_pin.GetSelection(), (0, 1))
 
-                dialog.show_step(3)
-                editor = dialog.transition.editor
-                parameters = json.loads(editor.GetValue())
-                editor.SetValue("{")
-                dialog.layers.set_layers(3, 3)
-                dialog.update_document()
-                self.assertEqual(dialog.layers.get_layers(), (3, None))
-                self.assertEqual(dialog.step_list.statuses[2:], ["error", "error"])
-                self.assertEqual(dialog.book.GetSelection(), 3)
-                self.assertEqual(editor.GetValue(), "{")
-                self.assertFalse(dialog.save.IsEnabled())
-
-                editor.SetValue(json.dumps(parameters))
-                dialog.layers.set_layers(3, 2)
-                dialog.update_document()
-                self.assertTrue(dialog.save.IsEnabled(), dialog.transition.report.GetValue())
-                path.write_text(path.read_text() + "\n")
-                with patch.object(dialog, "_message") as message:
-                    self.assertFalse(dialog.save_transition())
-                    self.assertIn("Connector source changed", message.call_args.args[0])
-                self.assertEqual(dialog.status, "New · unsaved")
-                self.assertEqual(dialog.book.GetSelection(), 3)
-                self.assertEqual(dialog.step_list.statuses[1], "error")
-                self.assertFalse(dialog.save.IsEnabled())
-                connector.set_source(path)
-                self.assertTrue(dialog.save.IsEnabled(), dialog.transition.report.GetValue())
-            finally:
-                dialog.Destroy()
+                dialog.signal_pin.SetValue("S")
+                self.assertEqual(dialog.source_icon.GetLabel(), "✕")
+                self.assertEqual(dialog.ground_pin.GetValue(), "2")
+                dialog.open_source_finding(None)
                 app.Yield()
+                self.assertEqual(dialog.ground_pin.GetSelection(), (0, 1))
+                dialog.ground_pin.SetValue("G")
+                self.assertEqual(dialog.source_icon.GetLabel(), "✓")
+                self.assertFalse(dialog.finding_link.IsShown())
+                dialog.validate(None)
+                self.assertTrue(dialog.save.IsEnabled(), dialog.report.GetValue())
+                front = dialog.validated[2]
+                part = front["recipe"]["dependencies"]["base_part"]
+                self.assertEqual(front["payload"]["pin_roles"], {"signal": "S", "ground": "G"})
+
+                params = json.loads(dialog.editor.GetValue())
+                params["signal_pads"]["overrides"] = [{"layer": 2, "diameter": 0.5}]
+                dialog.editor.SetValue(json.dumps(params))
+                dialog.mount_side.SetSelection(1)
+                dialog.inspect_source()
+                dialog.validate(None)
+                self.assertFalse(dialog.save.IsEnabled())
+                self.assertIn("ineligible for this transition", dialog.report.GetValue())
+                self.assertEqual(json.loads(dialog.editor.GetValue()), params)
+                self.assertEqual(dialog.recipe["dependencies"]["base_part"]["sha256"], part["sha256"])
+        finally:
+            dialog.Destroy()
+            app.Yield()
 
 
 if __name__ == "__main__":

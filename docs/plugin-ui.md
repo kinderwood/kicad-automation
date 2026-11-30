@@ -37,3 +37,16 @@ A finding can block Save or Apply while remaining visible on the sheet. Ask for 
 Use KiCad exemplars, shared Figma Foundations and Components, and realistic sample data. Explore meaningful alternatives on a Proposal page. Draw the tabs, dialogs and invalid states beside the step they belong to. Include enough context to judge what happens to the user’s work when a choice changes.
 
 Promote approved layouts, grouping, wording and states to Spec. Keep the Spec and shipped UI in sync. Compare the actual native screen with the frame and exercise the interaction in KiCad. Keep durable behavior in the repo, brief visual annotations beside the screen, and chronology in Git.
+
+## Plan for a shared stepped shell
+
+1. Capture the running Connector to Interposer Workflow at its default and reduced sizes in both themes. Include a selected step, an invalid setting and its checklist target. These screens and their existing native tests are the baseline for extraction.
+2. Extract Workflow's palette, icon loading, toolbar buttons, step list, checklist, focus outline and page sizing into one wxPython source package. Make Workflow its first caller. The shell accepts page windows, actions, step states and finding targets from the tool. Keep workbook, board and RF logic with their respective plugins. Allow a tool-specific panel above the step list for the RF transition name and file state.
+3. Bundle the same shared source privately into each participating PCM archive. Support the source-checkout development path and direct installation, and exercise each installed plugin alone and both together. The BGA wizard continues to use the KiCad wizard UI.
+4. Use the RF Transitions Library to prove the shell works in a second plugin. Give the implementer the exact RF frame and the corresponding native Workflow capture. Compare the running screen at matching size and state before extending the shell to Connector. For a discrepancy in a frame, record the specific issue and resolve it before introducing a new control or graphic.
+
+For visual review, inspect the toolbar treatment, sidebar and status hierarchy,
+page boundaries and backgrounds, control placement, and what moves or scrolls
+when the window shrinks. Use comparable sample data. The reviewer should open
+the frame and the native capture together. Interaction tests cover selection,
+validation, focus and persistence.

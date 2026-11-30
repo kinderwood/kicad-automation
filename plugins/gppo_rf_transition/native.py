@@ -100,16 +100,13 @@ def _copper_layers(pad):
 
 
 def read_base_part(path, signal_pad="1", ground_pad="2", side="front",
-                   approved=False, part_id=None):
+                   approved=False):
     """Pin exact source bytes and inspect the actual pads in KiCad.
 
     The footprint has exactly two electrical pads. Pin 1 signal, pin 2 ground
     and front mounting are the defaults. Inspect the front-authored source
     for either placement side. Its ground pad is one front-layer SMD annulus
     centred on the signal, with a solid zone connection.
-
-    A catalog selection supplies its KiCad library ID. A directly selected
-    file takes its identity from its library folder and filename.
 
     The result does not depend on a board stackup: a through-hole signal pad
     has one land diameter and passes through any board, and SMD pads sit on
@@ -190,7 +187,7 @@ def read_base_part(path, signal_pad="1", ground_pad="2", side="front",
     _solid_zone_connection(ground, footprint)
     if source.read_bytes() != data:
         raise RFError("base source changed during inspection; select it again")
-    return {"part_id": part_id or f"{source.parent.stem}:{source.stem}",
+    return {"part_id": f"{source.parent.stem}:{source.stem}",
             "sha256": hashlib.sha256(data).hexdigest(),
             "source_filename": source.name, "approval": "librarian-approved",
             "mount": mount, "side": side, "signal_pad": signal_pad,

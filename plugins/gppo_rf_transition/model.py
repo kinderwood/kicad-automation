@@ -736,8 +736,7 @@ def list_library(directory):
 
     The directory itself is the catalog. Each row has ``name``, ``connector``
     (the footprint's part id), ``pin_type`` (``through-hole`` or ``SMD``),
-    ``side`` (``front`` or ``back``), ``copper_layer_count``, ``exit_layer``,
-    ``last_modified`` (the file's
+    ``copper_layer_count``, ``exit_layer``, ``last_modified`` (the file's
     modification time, seconds since the epoch), ``path`` and ``error``. A
     file that cannot be loaded keeps its file name as ``name``, has ``None``
     for the transition fields and carries the reason in ``error``.
@@ -745,7 +744,7 @@ def list_library(directory):
     rows = []
     root = Path(directory)
     for path in sorted(root.glob("*" + FILE_SUFFIX)) if root.is_dir() else []:
-        row = {"name": path.name[:-len(FILE_SUFFIX)], "connector": None, "pin_type": None, "side": None,
+        row = {"name": path.name[:-len(FILE_SUFFIX)], "connector": None, "pin_type": None,
                "copper_layer_count": None, "exit_layer": None, "last_modified": None,
                "path": str(path), "error": None}
         try:
@@ -754,7 +753,7 @@ def list_library(directory):
             if artifact["name"] != row["name"]:
                 raise RFError(f"the file is named for {row['name']} but holds the transition {artifact['name']}")
             compatibility = artifact["compatibility"]
-            row.update(connector=compatibility["part_id"], side=compatibility["side"],
+            row.update(connector=compatibility["part_id"],
                        pin_type="through-hole" if compatibility["mount"] == "PTH" else "SMD",
                        copper_layer_count=compatibility["copper_layer_count"],
                        exit_layer=artifact["payload"]["layer_roles"]["signal"])

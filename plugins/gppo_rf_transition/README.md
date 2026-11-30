@@ -2,7 +2,7 @@
 
 The GPPO RF Transition Designer is an independent KiCad ActionPlugin for
 librarians to author reusable transition geometry from approved connector
-footprints. Version **0.7.0** is a testing build. Supported KiCad versions run
+footprints. Version **0.7.1** is a testing build. Supported KiCad versions run
 from **10.0.0 through 10.0.8**, with automated validation at both endpoints.
 
 Install its independent PCM package or copy this directory into KiCad's
@@ -13,32 +13,31 @@ plugin.
 
 ## Author a transition
 
-1. Open **Transitions Library** to browse saved transitions. Filter by name,
-   connector part ID, signal pin type, side, copper count or exit layer.
-   Choose **New** to name a transition or select a saved row to open or
-   duplicate it. Duplication writes the selected saved recipe under a new
-   name. Names start with an ASCII letter or digit and can contain up to
-   128 ASCII letters, digits, periods, underscores or hyphens.
-2. On **Connector**, choose an approved footprint from a KiCad library or
-   browse to a front-authored `.kicad_mod`. Select **Front** or **Back**.
-   **Pinout** initially assigns pad 1 to signal and pad 2 to ground. Click a
-   blocking pin finding to edit the corresponding pad identifier.
-3. On **Layers**, enter the board's copper count and select the physical
-   inner layer for the exit trace. Check their orientation in **Layer
-   cross-section**. Recipes support 3 through 30 copper layers. Native board
-   placement requires the saved count to match the board and remains subject
-   to KiCad's even-layer stackup limit.
-4. On **Transition**, edit the geometry JSON and inspect the layer-filtered
-   plan preview. The preview updates as the recipe passes validation.
-   Resolve blocking findings on their respective steps. Warnings permit saving.
+1. Choose **Select approved GPPO…** and open a librarian-approved
+   front-authored `.kicad_mod`. Choose **Front** or **Back** in **Mounting
+   side** for the same source. **Pinout** starts with pad 1 for signal and
+   pad 2 for ground. If the source uses other identifiers, click the
+   finding in the blue connector box to edit the relevant setting.
+2. Edit the parameter JSON on **Recipe**. The first valid source selection
+   supplies its starting via settings and ring radius. Subsequent source
+   and side changes preserve the entered parameters for review.
+3. Enter a **Name** and choose **Validate / Preview**. Select a layer to
+   inspect the saved geometry on it. The arrow shows the default clock's
+   exit direction. Resolve any blocking finding before saving. Warnings
+   appear in the report and permit saving. Revalidate after editing the
+   recipe or name.
+4. Choose **Save…** and select your library directory. The Designer writes
+   `<name>.gppo-rf.json`. A name starts with an ASCII letter or digit and can
+   contain up to 128 ASCII letters, digits, periods, underscores or hyphens.
+   Confirm before replacing different content under an existing name.
+   Saving identical content preserves the file and its modification time.
 
-**Save** in the window toolbar publishes the active transition as
-`<name>.gppo-rf.json` in the folder shown on **Library folder**. The initial
-location is **RF Transitions** in your Documents directory. The folder is
-created when saving, and the Designer remembers a different folder you choose.
-Confirm before replacing different content under an existing name. An unchanged
-save keeps the file's modification time. The Connector to Interposer Workflow
-places the source footprint and the saved transition.
+Use **Open transition…** to check integrity, regenerate the saved payload
+and reopen the recipe. Save under the same name to update it or under a new
+name to make a duplicate. To edit a reopened transition's pin mapping,
+select its source footprint so the Designer can recheck the mapping. The
+file's modification time is its last-saved time. The Connector to Interposer
+Workflow places the source footprint and the saved transition.
 
 ## Recipe settings
 
@@ -48,6 +47,8 @@ the origin, with the exit along +X. `clock_deg` sets the default instance pose.
 
 | Setting | What to enter |
 |---|---|
+| `copper_layer_count` | An integer from 3 through 30. Placement requires a matching KiCad board. KiCad 10 rejects odd-count boards on reload |
+| `signal_layer` | The physical inner copper layer number for the exit trace, numbered from 1 at the top to N at the bottom for either mounting side |
 | `signal_via` | `{diameter, drill}` for the adjacent-layer SMD microvia stack, or `null` for a through-hole pin |
 | `ground_via` | `{via_type, diameter, drill, construction}`. Use `through` with `null` construction or `microvia` with `stacked` or `staggered` |
 | `ground_ring` | `{radius, start_deg, end_deg, count}`. The radius also sets the exit trace length |

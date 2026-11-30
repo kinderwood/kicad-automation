@@ -9,10 +9,10 @@ for connector geometry. [RF transition contract](../../docs/rf-transition-contra
 
 ## Authoring UI
 
-The four steps share the Workflow shell. Show the active transition name
+The proposed four-step interface uses the Workflow shell. Show the active transition name
 and file state above the step list on every page. Label them Transition and
 Status. Give the name the strongest emphasis and the state the next strongest.
-[RF proposal](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=379-2)
+[Library frame](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=398-382) · [Connector frame](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=399-490) · [Layers frame](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=399-751)
 
 1. **Transitions Library.** Show name, connector, signal pin type, mounting
    side, copper layer count, physical exit layer and last saved (file modification
@@ -34,7 +34,8 @@ Status. Give the name the strongest emphasis and the state the next strongest.
    name. **Duplicate** copies the selected saved file to
    a new name immediately, adds its row and opens the copy after the write
    succeeds. Keep the current edits safe when switching files.
-2. **Connector.** Locate the specified footprint and select Front or Back.
+2. **Connector.** Locate the specified footprint. Place the Front/Back mount
+   selector directly below the footprint table.
    Search by footprint name and filter by library and signal pin type, with
    each control beneath its column heading. **Pinout** holds the
    signal and ground mapping, defaulting to pads 1 and 2. Keep a failed
@@ -73,14 +74,16 @@ and allow retry or a folder change. Update the saved state only after success.
 
 ### Current implementation
 
-The Transition step currently exposes geometry parameters as JSON beside a
-layer-filtered plan preview. The tab layout and detailed cross-section above
-are still proposals. Layers owns the copper count and signal exit.
-
-Opening a saved file checks its integrity and regenerates the payload from the
-pinned recipe. Saving a transition with a directly selected source rechecks
-the footprint hash. A changed or unreadable source flags Connector and
-blocks Save until the source can be checked again.
+The wx dialog exposes the recipe parameters as JSON beside a layer-filtered
+plan preview. Connector selection and mounting side remain visible. The
+optional **Pinout** tab owns the pad mapping. Source inspection runs on
+selection and as the pad mapping is edited. A blocking connector finding
+keeps the selected source and entered values and links to its control.
+Changing the source, side, pinout, parameters or name clears the preview
+and requires revalidation before saving. Opening verifies the saved payload
+and revalidates the loaded form. When the current recipe's source was
+selected directly, saving rechecks its pinned hash. Save an opened
+transition under a new name to duplicate it.
 
 ### Starting recipe
 
@@ -172,10 +175,10 @@ instances and their UUIDs.
   also carry `value_mm` and `limit_mm`. Warnings are derived on review and are
   absent from the saved artifact.
 - `native.read_base_part(path, signal_pad="1", ground_pad="2", side="front",
-  approved=False, part_id=None)` uses pcbnew for pad geometry and data-only S-expression
+  approved=False)` uses pcbnew for pad geometry and data-only S-expression
   inspection for the exact annular custom primitive, whose shared-pointer
   vector the binding cannot reliably iterate. It pins the source hash,
-  KiCad library ID and filename together with approval, mount, selected side, pad roles,
+  identity and filename together with approval, mount, selected side, pad roles,
   signal geometry, ground annulus diameters and solid ground zone connection.
 - `make_artifact(recipe, name)`, `load_artifact(path, reopen=False)`,
   `artifact_path(directory, name)` and
@@ -184,8 +187,8 @@ instances and their UUIDs.
   explicit overwrite raises `RFExistsError`.
 - `list_library(directory)` sorts rows by name. Each row has `name`,
   `connector` (part ID), `pin_type` (`through-hole` or `SMD`),
-  `side` (front or back), `copper_layer_count`, `exit_layer`,
-  `last_modified` (filesystem seconds since the epoch), `path` and `error`. An unreadable artifact keeps its file
+  `copper_layer_count`, `exit_layer`, `last_modified` (filesystem seconds
+  since the epoch), `path` and `error`. An unreadable artifact keeps its file
   basename as the name, leaves its transition fields empty and gives the reason
   in `error`.
 - `GPPORFTransitionDesignerPlugin` is registered as `PLUGIN` on KiCad import.
