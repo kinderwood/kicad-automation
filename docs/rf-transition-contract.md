@@ -173,6 +173,7 @@ These behaviors were verified on a six-layer board with KiCad 10.0.8.
 
 | Agreed requirement | Current behavior |
 |---|---|
-| Pin 1, pin 2 and front mounting are the default path, with overrides in **Pinout**. | The wx Designer asks for the roles and side every time a source is selected, prefilled with those defaults. |
 | The shared overlay rule permits circular signal tuning on any layer, including a layer without a signal connection. | The generator blocks SMD signal tuning beyond its exit layer, consistent with the current antipad and ground-disc geometry. The intended SMD extent still needs clarification. |
 | An SMD transition adds only through ground vias below the ground disc, with no special treatment on those layers. | The generator accepts tuned ground overlays there when the ring uses through vias. |
+| Pin 1, pin 2 and front mounting are the default path, with overrides in **Pinout**. | The wx Designer asks for the roles and side every time a source is selected, prefilled with those defaults. |
+| The default 21 mil SMD tuning diameter belongs one layer from the exit toward the mount. | The generator sets it on `In1.Cu` for both mounting sides. |
