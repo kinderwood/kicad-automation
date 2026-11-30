@@ -10,12 +10,15 @@ for connector geometry. [RF transition contract](../../docs/rf-transition-contra
 ## Authoring UI
 
 The four steps share the Workflow shell. The proposal shows the active
-transition name above the step list, with its file state on the next line.
+transition name and file state above the step list. Label them Transition and
+Status. Give the name the strongest emphasis and the state the next strongest.
 [RF proposal](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=379-2)
 
 1. **Transitions Library.** Show name, connector, signal pin type, mounting
    side, copper layer count, physical exit layer and last saved (file modification
-   time). Align filters with their columns. Keep the default library path and
+   time). Group New, Open and Duplicate above the table using the installed
+   KiCad toolbar icons at the main toolbar size. Set the column filters in a
+   distinct band immediately below their headings. Keep the default library path and
    folder picker on a separate tab. Highlight the selected row and bold the
    open file’s name. Open the selection explicitly or by double-click. Browsing
    and filtering preserve the open transition and its edits.
@@ -29,10 +32,11 @@ transition name above the step list, with its file state on the next line.
    mapping and flag it in the checklist. Navigate when the user clicks the
    finding. Footprint sizing is the responsibility of the footprint author.
    Check the entered transition against its source geometry on Transition.
-3. **Layers.** Select copper layer count and physical exit layer. L1 is top
-   and LN is bottom on either mounting side. Show mount, exit and span
-   together, including the ground disc layer when applicable. The current
-   geometry contract requires an inner exit.
+3. **Layers.** Offer 4 through 32 copper layers in even increments and exits
+   L2 through L(N−1). Update the orientation drawing when the count, exit or
+   mount changes. Keep L1 at the top and LN at the bottom. Draw the connector
+   on its mount face and the signal path to a labeled exit trace. Group
+   intervening layers by count. Show the ground disc when applicable.
 4. **Transition.** Organize the geometry controls in tabs. Show fit-to-view
    plan and cross-section previews here. The plan view displays one opaque
    layer at a time. Offer optional dimensions for via hole and pad, antipad,
