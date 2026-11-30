@@ -16,8 +16,8 @@ the current platform's appearance and KiCad conventions. [Figma design file](htt
 - Review changes and Apply / results.
   [Spec — Finish](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=325-2)
 
-Apply the [family UI guide](../../docs/plugin-ui.md). The Workflow shell has
-these additional conventions:
+Apply the [family UI guide](../../docs/plugin-ui.md). The Workflow uses the [shared stepped shell](../../libraries/kicad_ui/README.md)
+with these conventions:
 
 - Open the modeless window at 1280 × 800 when the display permits. Each step
   scrolls within its own area. Opening Messages keeps the step area stable.

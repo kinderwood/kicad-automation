@@ -1,7 +1,9 @@
 # Repository guide
 
 This repository contains independently versioned KiCad automation tools. Keep
-each distributable tool self-contained under `plugins/<tool>/`.
+each distributable tool self-contained in its PCM ZIP. Plugin-specific source
+lives under `plugins/<tool>/`. Full-shell plugins share the
+[stepped UI library](libraries/kicad_ui/README.md).
 
 ## Development status and compatibility
 

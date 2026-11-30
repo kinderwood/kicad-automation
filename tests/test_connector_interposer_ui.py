@@ -800,7 +800,7 @@ class NativeDialogTests(unittest.TestCase):
         # Define RF gangs: no standing status boxes under the editor or preview.
         self.assertFalse(dialog.gang_definition_status.IsShown())
         self.assertFalse(dialog.gang_preview_status.IsShown())
-        from plugins.connector_interposer_workflow import icons
+        from plugins.connector_interposer_workflow.kicad_ui import icons
         self.assertIsNotNone(icons.archive_path(), "KiCad's icon archive must be found")
         self.assertEqual(
             tuple(dialog.placement_notebook.GetPageText(index)

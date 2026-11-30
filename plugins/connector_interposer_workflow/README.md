@@ -1,6 +1,6 @@
 # Connector to Interposer Workflow
 
-Version **0.11.0**, testing release. Supports KiCad **10.0.0 through 10.0.8**.
+Version **0.11.1**, testing release. Supports KiCad **10.0.0 through 10.0.8**.
 Automated compatibility checks run on **10.0.0** and **10.0.8**. [Runtime evidence
 and limitations](../../docs/connector-interposer-implementation.md)
 
@@ -9,8 +9,10 @@ drawing and librarian-approved library parts. RF locations use individual
 signal-plus-shield connectors. Each DC connector uses one single-unit multi-pin
 symbol and footprint. Footprint and RF transition authoring use independent tools.
 
-Install through the repository's Plugin and Content Manager catalogue, or copy
-the complete plugin directory into KiCad's user scripting `plugins` directory.
+Install through the Plugin and Content Manager catalogue or use its **Install
+from File** action with the Workflow ZIP. For manual installation, copy the
+ZIP’s `plugins/` contents into a `connector_interposer_workflow/` folder in
+KiCad’s user scripting plugins directory. The ZIP includes the shared UI.
 Restart PCB Editor or refresh plugins. Save the PCB in its project, then open
 **Tools → External Plugins → Connector to Interposer Workflow**.
 

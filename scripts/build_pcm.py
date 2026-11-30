@@ -79,13 +79,20 @@ def build_plugin(plugin_dir, metadata, base_url, output_dir):
         # PCM inserts a package-identifier directory below `plugins/` while
         # extracting. The archive payload must therefore be flat at this level.
         archive.write(ROOT / "LICENSE", Path("plugins") / "LICENSE")
+        # A participating plugin has a checkout-only import at kicad_ui/.
+        # Replace it in the archive with the actual private package.
+        if (plugin_dir / "kicad_ui").is_dir():
+            shared = ROOT / "libraries" / "kicad_ui"
+            for source in sorted(shared.glob("*.py")):
+                archive.write(source, Path("plugins/kicad_ui") / source.name)
         for source in sorted(plugin_dir.rglob("*")):
             if not source.is_file() or source.name == "metadata.json":
                 continue
             if "__pycache__" in source.parts or source.suffix in {".pyc", ".pyo"}:
                 continue
             relative = source.relative_to(plugin_dir)
-            archive.write(source, Path("plugins") / relative)
+            if relative.parts[0] != "kicad_ui":
+                archive.write(source, Path("plugins") / relative)
         archive.writestr("resources/icon.png", icon_bytes(plugin_dir))
 
     package = dict(metadata)

@@ -10,9 +10,8 @@ Statuses:
     caution   required for a final board, not set, not blocking
     optional  the drafter's choice
 """
-from dataclasses import dataclass
+from .kicad_ui.status import CAUTION, DONE, MISSING, OPTIONAL, Line
 
-DONE, MISSING, CAUTION, OPTIONAL = 'done', 'missing', 'caution', 'optional'
 _SEVERITY = {MISSING: 3, CAUTION: 2, DONE: 1, OPTIONAL: 0}
 
 GROUPS = (
@@ -56,13 +55,6 @@ ABOUT = {
                        'schematic sheets. Keep the Schematic Editor closed while this '
                        'runs.',
 }
-
-
-@dataclass(frozen=True)
-class Line:
-    status: str
-    label: str
-    count: str = ''
 
 
 def _counted(label, done, total, empty=OPTIONAL):

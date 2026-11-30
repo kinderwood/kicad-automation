@@ -6,498 +6,20 @@ import time
 from pathlib import Path
 import wx
 import wx.grid as grid
-from . import icons, progress
+from . import progress
+from .kicad_ui import icons
+from .kicad_ui.appearance import _mix_colour, _overflow_tooltip, draw_status_icon, ui_palette
+from .kicad_ui.shell import ChecklistView, Spotlight, StepList, SteppedDialog, Toolbar, ToolButton, UnitButton
+from .kicad_ui.tables import (
+    AssignmentRenderer, ReadOnlyTable, TableDividerCell, TableTextCell,
+    assignment_table, fit_grid_contents, table_search,
+)
 from .controller import HEADERS, PAGES, WorkflowController, library_id
 from .core.library_catalog import KiCadLibraryCatalog
 from .core.units import DIMENSION_UNITS, dimension_text, parse_dimension
 
 WORKBOOK_SUFFIXES = ('.xlsx', '.csv', '.txt')
 SPREADSHEET_PREVIEW_ROWS = 12
-
-
-def _system_colour(name, fallback):
-    key = getattr(wx, 'SYS_COLOUR_' + name, None)
-    return wx.SystemSettings.GetColour(key) if key is not None else wx.Colour(*fallback)
-
-
-def _mix_colour(base, accent, weight):
-    """Blend a semantic accent into the current system surface."""
-    return wx.Colour(*(round(base.Get()[index] * (1 - weight) + accent[index] * weight)
-                       for index in range(3)))
-
-
-def _dark_appearance():
-    appearance = (wx.SystemSettings.GetAppearance()
-                  if hasattr(wx.SystemSettings, 'GetAppearance') else None)
-    if appearance is not None and hasattr(appearance, 'IsDark'):
-        return appearance.IsDark()
-    colour = _system_colour('WINDOW', (255, 255, 255))
-    red, green, blue = colour.Get()[:3]
-    return ((red / 255) * .299 + (green / 255) * .587 + (blue / 255) * .117) < .5
-
-
-class UiPalette:
-    """Semantic colours derived from wx/GTK rather than a fixed light palette."""
-    def __init__(self):
-        self.dark = _dark_appearance()
-        self.window = _system_colour('WINDOW', (255, 255, 255))
-        self.text = _system_colour('WINDOWTEXT', (0, 0, 0))
-        self.panel = _system_colour('BTNFACE', (240, 240, 240))
-        self.panel_text = _system_colour('BTNTEXT', (0, 0, 0))
-        self.frame = _system_colour('FRAMEBK', self.panel.Get()[:3])
-        self.highlight = _system_colour('HIGHLIGHT', (40, 110, 190))
-        self.highlight_text = _system_colour('HIGHLIGHTTEXT', (255, 255, 255))
-        self.accent = _system_colour('HOTLIGHT', self.highlight.Get()[:3])
-        weight = .30 if self.dark else .13
-        self.info = _mix_colour(self.panel, self.accent.Get()[:3], weight)
-        self.assigned = self.info
-        self.warning = _mix_colour(self.panel, (214, 145, 20), .30 if self.dark else .17)
-        self.error = _mix_colour(self.panel, (190, 55, 48), .30 if self.dark else .14)
-        self.success = _mix_colour(self.panel, (45, 145, 70), .28 if self.dark else .14)
-        self.error_text = wx.Colour(255, 185, 178) if self.dark else wx.Colour(155, 35, 35)
-        self.alternate = self.window.ChangeLightness(105 if self.dark else 96)
-        self.heading = self.frame
-        self.muted = _mix_colour(self.text, self.window.Get()[:3], .40)
-        self.status = {
-            progress.DONE: wx.Colour(123, 216, 138) if self.dark else wx.Colour(46, 125, 50),
-            progress.MISSING: wx.Colour(255, 138, 128) if self.dark else wx.Colour(198, 40, 40),
-            progress.CAUTION: wx.Colour(255, 192, 77) if self.dark else wx.Colour(199, 119, 0),
-            progress.OPTIONAL: self.muted,
-        }
-
-
-def ui_palette():
-    return UiPalette()
-
-
-def _overflow_tooltip(control, text, padding=2, available_width=None):
-    """Return the full text only when the control cannot display it."""
-    text = str(text or '')
-    width = (control.GetClientSize().width if available_width is None
-             else available_width)
-    available = width - padding
-    if not text or available <= 0:
-        return ''
-    dc = wx.ClientDC(control)
-    dc.SetFont(control.GetFont())
-    clipped = wx.Control.Ellipsize(text, dc, wx.ELLIPSIZE_END, available)
-    return text if clipped != text else ''
-
-
-def draw_status_icon(dc, status, x, y, palette=None):
-    """Draw the 14 px status glyph: check, X, exclamation mark or dash."""
-    palette = palette or ui_palette()
-    colour = palette.status.get(status, palette.muted)
-    dc.SetPen(wx.Pen(colour, 2))
-    dc.SetBrush(wx.Brush(colour))
-    if status == progress.DONE:
-        dc.DrawLines([(x + 2, y + 8), (x + 5, y + 11), (x + 12, y + 3)])
-    elif status == progress.MISSING:
-        dc.DrawLine(x + 3, y + 3, x + 11, y + 11)
-        dc.DrawLine(x + 11, y + 3, x + 3, y + 11)
-    elif status == progress.CAUTION:
-        dc.DrawLine(x + 7, y + 2, x + 7, y + 8)
-        dc.DrawCircle(x + 7, y + 12, 1)
-    else:
-        dc.DrawLine(x + 3, y + 7, x + 11, y + 7)
-
-
-class StepList(wx.VListBox):
-    """Grouped steps with one status icon each.
-
-    The icon sits in a gutter outside the selection highlight, so it keeps its
-    colour on the selected step. Group headings are drawn above the first step
-    of each group and are not selectable.
-    """
-    GUTTER = 28
-
-    def __init__(self, parent, choices, groups=()):
-        super().__init__(parent, style=wx.BORDER_SIMPLE | wx.WANTS_CHARS)
-        self.choices = tuple(choices)
-        self.headings = {self.choices.index(steps[0]): title for title, steps in groups}
-        self.statuses = [progress.OPTIONAL] * len(self.choices)
-        self.SetItemCount(len(self.choices))
-        self.apply_theme()
-
-    def GetCount(self):
-        return len(self.choices)
-
-    def set_statuses(self, statuses):
-        statuses = list(statuses)
-        if statuses != self.statuses:
-            self.statuses = statuses
-            self.Refresh()
-
-    def item_font(self, index):
-        font = wx.Font(self.GetFont())
-        font.SetWeight(
-            wx.FONTWEIGHT_BOLD if index == self.GetSelection() else wx.FONTWEIGHT_NORMAL
-        )
-        return font
-
-    def heading_font(self):
-        font = wx.Font(self.GetFont())
-        font.SetWeight(wx.FONTWEIGHT_BOLD)
-        return font
-
-    def row_height(self):
-        return wx.ClientDC(self).GetCharHeight() + 8
-
-    def heading_height(self):
-        return wx.ClientDC(self).GetCharHeight() + 12
-
-    def best_size(self):
-        dc = wx.ClientDC(self)
-        dc.SetFont(self.heading_font())
-        width = max(dc.GetTextExtent(text)[0] for text in self.choices) + self.GUTTER + 22
-        height = sum(self.OnMeasureItem(index) for index in range(len(self.choices))) + 6
-        return width, height
-
-    def OnMeasureItem(self, index):
-        return self.row_height() + (self.heading_height() if index in self.headings else 0)
-
-    def OnDrawBackground(self, dc, rect, index):
-        dc.SetPen(wx.Pen(ui_palette().window))
-        dc.SetBrush(wx.Brush(ui_palette().window))
-        dc.DrawRectangle(rect)
-
-    def OnDrawItem(self, dc, rect, index):
-        palette = ui_palette()
-        top = rect.y
-        if index in self.headings:
-            dc.SetFont(self.heading_font())
-            dc.SetTextForeground(palette.text)
-            dc.DrawText(self.headings[index], rect.x + 8, top + 7)
-            top += self.heading_height()
-        height = self.row_height()
-        draw_status_icon(dc, self.statuses[index], rect.x + 8, top + (height - 14) // 2, palette)
-        selected = index == self.GetSelection()
-        if selected:
-            dc.SetPen(wx.Pen(palette.highlight))
-            dc.SetBrush(wx.Brush(palette.highlight))
-            dc.DrawRectangle(rect.x + self.GUTTER, top + 1,
-                             rect.width - self.GUTTER - 4, height - 2)
-        dc.SetFont(self.item_font(index))
-        dc.SetTextForeground(palette.highlight_text if selected else palette.text)
-        _width, text_height = dc.GetTextExtent(self.choices[index])
-        dc.DrawText(self.choices[index], rect.x + self.GUTTER + 6,
-                    top + max(0, (height - text_height) // 2))
-
-    def apply_theme(self):
-        palette = ui_palette()
-        self.SetBackgroundColour(palette.window)
-        self.SetForegroundColour(palette.text)
-        self.Refresh()
-
-
-class ChecklistView(wx.Panel):
-    """The About-this-step checklist: every concern always listed, in place."""
-
-    def __init__(self, parent, on_select=None, background='info'):
-        super().__init__(parent)
-        self.lines = ()
-        self.on_select = on_select
-        self.background = background
-        self.SetBackgroundStyle(wx.BG_STYLE_PAINT)
-        self.Bind(wx.EVT_PAINT, self.paint)
-        self.Bind(wx.EVT_LEFT_UP, self.clicked)
-
-    def row_height(self):
-        return self.GetCharHeight() + 8
-
-    def set_lines(self, lines):
-        lines = tuple(lines)
-        if lines != self.lines:
-            self.lines = lines
-            self.SetMinSize((self.GetMinSize().width,
-                             self.row_height() * max(1, len(lines))))
-            self.Refresh()
-
-    def clicked(self, event):
-        index = event.GetY() // self.row_height()
-        if self.on_select and 0 <= index < len(self.lines):
-            self.on_select(index, self.lines[index])
-        event.Skip()
-
-    def paint(self, event):
-        dc = wx.AutoBufferedPaintDC(self)
-        palette = ui_palette()
-        dc.SetBackground(wx.Brush(getattr(palette, self.background)))
-        dc.Clear()
-        dc.SetFont(self.GetFont())
-        width, height = self.GetClientSize().width, self.row_height()
-        for index, line in enumerate(self.lines):
-            top = index * height
-            draw_status_icon(dc, line.status, 0, top + (height - 14) // 2, palette)
-            _w, text_height = dc.GetTextExtent(line.label)
-            dc.SetTextForeground(palette.text)
-            dc.DrawText(line.label, 20, top + (height - text_height) // 2)
-            if line.count:
-                dc.SetTextForeground(palette.muted)
-                dc.DrawText(line.count, width - dc.GetTextExtent(line.count)[0],
-                            top + (height - text_height) // 2)
-
-
-class Spotlight:
-    """Point at a control: a blue outline fades in, holds, and fades out.
-
-    The page scrolls smoothly to the control first when it is out of view.
-    Nothing is selected and nothing moves. The outline is four thin strips in
-    the margin around the control: real windows, so every platform paints
-    them, and they are removed afterwards.
-    """
-    TICK, FADE_IN, HOLD, FADE_OUT, SCROLL_STEPS = 40, 300, 3000, 600, 8
-
-    def __init__(self, owner):
-        self.target, self.elapsed, self.scroll, self.strips = None, 0, [], []
-        self.timer = wx.Timer(owner)
-        owner.Bind(wx.EVT_TIMER, self._tick, self.timer)
-
-    @classmethod
-    def strength(cls, elapsed):
-        """Outline opacity, 0 to 1, at ``elapsed`` milliseconds."""
-        if elapsed < cls.FADE_IN:
-            return max(0.0, elapsed / cls.FADE_IN)
-        if elapsed <= cls.FADE_IN + cls.HOLD:
-            return 1.0
-        return max(0.0, 1 - (elapsed - cls.FADE_IN - cls.HOLD) / cls.FADE_OUT)
-
-    def show(self, target):
-        self.stop()
-        self.target, self.elapsed = target, 0
-        self.scroll = self._scroll_plan(target)
-        self.timer.Start(self.TICK)
-
-    def stop(self):
-        self.timer.Stop()
-        self.target = None
-        for strip in self.strips:
-            if strip:
-                strip.Destroy()
-        self.strips = []
-
-    def _place(self):
-        """Create or move the four strips to sit just outside the control."""
-        rect = self.target.GetRect()
-        rect.Inflate(4, 4)
-        edges = ((rect.x, rect.y, rect.width, 2), (rect.x, rect.Bottom - 1, rect.width, 2),
-                 (rect.x, rect.y, 2, rect.height), (rect.Right - 1, rect.y, 2, rect.height))
-        if not self.strips:
-            parent = self.target.GetParent()
-            self.strips = [wx.Window(parent, size=(2, 2)) for _edge in edges]
-        for strip, (x, y, width, height) in zip(self.strips, edges):
-            strip.SetSize(x, y, width, height)
-
-    def _scroll_plan(self, target):
-        """Scroll positions that bring ``target`` into view in a few even steps."""
-        page = target.GetParent()
-        while page is not None and not isinstance(page, wx.ScrolledWindow):
-            page = page.GetParent()
-        if page is None:
-            return []
-        self.page = page
-        top = page.ScreenToClient(target.ClientToScreen((0, 0))).y
-        height = page.GetClientSize().height
-        if 0 <= top and top + target.GetSize().height <= height:
-            return []
-        unit = max(1, page.GetScrollPixelsPerUnit()[1])
-        x, start = page.GetViewStart()
-        end = max(0, start + (top - 20) // unit)
-        return [(x, round(start + (end - start) * step / self.SCROLL_STEPS))
-                for step in range(1, self.SCROLL_STEPS + 1)]
-
-    def _tick(self, event):
-        if not self.target:
-            self.stop()
-            return
-        if self.scroll:
-            self.page.Scroll(*self.scroll.pop(0))
-            return
-        self.elapsed += self.TICK
-        if self.elapsed >= self.FADE_IN + self.HOLD + self.FADE_OUT:
-            self.stop()
-            return
-        parent = self.target.GetParent()
-        colour = _mix_colour(parent.GetBackgroundColour(), ui_palette().accent.Get()[:3],
-                             self.strength(self.elapsed))
-        self._place()
-        for strip in self.strips:
-            strip.SetBackgroundColour(colour)
-            strip.Refresh()
-
-
-class ToolButton(wx.Control):
-    """A flat icon button that behaves like KiCad's toolbar buttons.
-
-    The pointer over it lightens a square behind the icon; holding the button
-    down, or a toggle that is on, darkens it. It sends ``EVT_BUTTON``.
-    """
-    PAD = 4
-
-    def __init__(self, parent, bitmap, toggle=False):
-        super().__init__(parent, style=wx.BORDER_NONE)
-        self.bitmap, self.toggle = bitmap, toggle
-        self.disabled = bitmap.ConvertToDisabled()
-        self.hover = self.down = self.value = False
-        self.SetBackgroundStyle(wx.BG_STYLE_PAINT)
-        side = max(bitmap.GetWidth(), bitmap.GetHeight()) + 2 * self.PAD
-        self.SetMinSize((side, side))
-        self.SetMaxSize((side, side))
-        self.Bind(wx.EVT_PAINT, self._paint)
-        self.Bind(wx.EVT_ENTER_WINDOW, lambda event: self._set(hover=True))
-        self.Bind(wx.EVT_LEAVE_WINDOW, lambda event: self._set(hover=False, down=False))
-        self.Bind(wx.EVT_LEFT_DOWN, lambda event: self._set(down=True))
-        self.Bind(wx.EVT_LEFT_DCLICK, lambda event: self._set(down=True))
-        self.Bind(wx.EVT_LEFT_UP, self._released)
-
-    def AcceptsFocusFromKeyboard(self):
-        return False
-
-    def GetBitmap(self):
-        return self.bitmap
-
-    def GetValue(self):
-        return self.value
-
-    def SetValue(self, value):
-        self._set(value=bool(value))
-
-    def Enable(self, enable=True):
-        changed = super().Enable(enable)
-        self.Refresh()
-        return changed
-
-    def _set(self, **state):
-        if any(getattr(self, name) != value for name, value in state.items()):
-            for name, value in state.items():
-                setattr(self, name, value)
-            self.Refresh()
-
-    def _released(self, event):
-        pressed = self.down
-        self._set(down=False)
-        if pressed and self.IsEnabled():
-            self.press()
-
-    def press(self):
-        """Activate the button as a click does."""
-        if self.toggle:
-            self._set(value=not self.value)
-        command = wx.CommandEvent(wx.wxEVT_BUTTON, self.GetId())
-        command.SetEventObject(self)
-        self.GetEventHandler().ProcessEvent(command)
-
-    def shade(self):
-        """How strongly the square behind the icon is tinted, 0 to 1."""
-        if not self.IsEnabled():
-            return 0
-        if self.down or self.value:
-            return .38
-        return .18 if self.hover else 0
-
-    def _paint(self, event):
-        dc = wx.AutoBufferedPaintDC(self)
-        palette = ui_palette()
-        base = self.GetParent().GetBackgroundColour()
-        dc.SetBackground(wx.Brush(base))
-        dc.Clear()
-        shade = self.shade()
-        width, height = self.GetClientSize()
-        if shade and width > 2 and height > 2:
-            dc.SetPen(wx.Pen(_mix_colour(base, palette.highlight.Get()[:3], shade + .2)))
-            dc.SetBrush(wx.Brush(_mix_colour(base, palette.highlight.Get()[:3], shade)))
-            dc.DrawRoundedRectangle(0, 0, width, height, 3)
-        bitmap = self.bitmap if self.IsEnabled() else self.disabled
-        dc.DrawBitmap(bitmap, self.PAD, self.PAD, True)
-        self._decorate(dc, width, height)
-
-    def _decorate(self, dc, width, height):
-        """Draw anything a subclass adds over the icon."""
-
-
-class UnitButton(ToolButton):
-    """The units button of KiCad's PCB Editor toolbar.
-
-    It shows the unit in use with a corner mark. A click steps to the next
-    unit; holding the button opens all of them to pick from.
-    """
-    UNITS = ('mm', 'in', 'mil')
-    NAMES = {'mm': 'Millimeters', 'in': 'Inches', 'mil': 'Mils'}
-    ICONS = {'mm': 'unit_mm', 'in': 'unit_inch', 'mil': 'unit_mil'}
-    HOLD_MS = 500
-    MARK = 7
-
-    def __init__(self, parent, bitmaps, unit, on_change):
-        super().__init__(parent, bitmaps[unit])
-        self.bitmaps, self.unit, self.on_change = bitmaps, unit, on_change
-        self.palette = None
-        self.items = {}
-        self._hold = wx.Timer(self)
-        self.Bind(wx.EVT_TIMER, self._held, self._hold)
-        self.Bind(wx.EVT_LEFT_DOWN, self._pressed)
-        self.Bind(wx.EVT_LEFT_DCLICK, self._pressed)
-        self.Bind(wx.EVT_LEFT_UP, self._let_go)
-        self.Bind(wx.EVT_LEAVE_WINDOW, self._left)
-        self.Bind(wx.EVT_WINDOW_DESTROY, lambda event: (self._hold.Stop(), event.Skip()))
-
-    def set_unit(self, unit):
-        self.unit, self.bitmap = unit, self.bitmaps[unit]
-        self.disabled = self.bitmap.ConvertToDisabled()
-        self.Refresh()
-
-    def press(self):
-        """A click steps to the next unit, as in the PCB Editor."""
-        self.on_change(self.UNITS[(self.UNITS.index(self.unit) + 1) % len(self.UNITS)])
-
-    def _pressed(self, event):
-        self._set(down=True)
-        if self.IsEnabled():
-            self._hold.StartOnce(self.HOLD_MS)
-
-    def _let_go(self, event):
-        self._hold.Stop()
-        self._released(event)
-
-    def _left(self, event):
-        self._hold.Stop()
-        self._set(hover=False, down=False)
-
-    def _held(self, event):
-        if self.down:
-            self._set(down=False)
-            self.open_palette()
-
-    def open_palette(self):
-        """Show every unit under the button; it stays until one is picked or it is dismissed."""
-        palette = wx.PopupTransientWindow(self, wx.BORDER_SIMPLE)
-        palette.SetBackgroundColour(ui_palette().window)
-        sizer = wx.BoxSizer(wx.VERTICAL)
-        self.items = {}
-        for unit in self.UNITS:
-            item = ToolButton(palette, self.bitmaps[unit])
-            item.SetValue(unit == self.unit)
-            item.SetToolTip(self.NAMES[unit])
-            item.Bind(wx.EVT_BUTTON, lambda event, value=unit: self._picked(value))
-            sizer.Add(item, 0, wx.ALL, 3)
-            self.items[unit] = item
-        palette.SetSizerAndFit(sizer)
-        palette.Position(self.ClientToScreen((0, 0)), (0, self.GetSize().height))
-        self.palette = palette
-        palette.Popup()
-
-    def _picked(self, unit):
-        palette, self.palette = self.palette, None
-        if palette:
-            palette.Dismiss()
-            wx.CallAfter(palette.Destroy)
-        self.on_change(unit)
-
-    def _decorate(self, dc, width, height):
-        colour = ui_palette().text if self.IsEnabled() else ui_palette().muted
-        dc.SetPen(wx.Pen(colour))
-        dc.SetBrush(wx.Brush(colour))
-        dc.DrawPolygon([(width - 1, height - 1 - self.MARK), (width - 1, height - 1),
-                        (width - 1 - self.MARK, height - 1)])
 
 
 class MessageLog:
@@ -745,125 +267,6 @@ class DimensionCellEditor(grid.GridCellEditor):
 
     def Clone(self):
         return DimensionCellEditor()
-
-
-class AssignmentRenderer(grid.GridCellStringRenderer):
-    """Draw a table entry cell: white, blue outline, chevron.
-
-    The cell's attribute background still records its state (assigned, missing
-    or conflicting) for the workflow, but it is never painted as a fill. A
-    missing or conflicting entry gets a red outline and the red X in a slot
-    that is always reserved, so the text does not shift when it appears.
-    """
-    SLOT = 18
-
-    def __init__(self, arrow=True):
-        super().__init__()
-        self.arrow = arrow
-
-    def Clone(self):
-        return AssignmentRenderer(self.arrow)
-
-    @staticmethod
-    def needs_attention(colour, palette=None):
-        palette = palette or ui_palette()
-        return colour.Get()[:3] in (palette.warning.Get()[:3], palette.error.Get()[:3])
-
-    def Draw(self, table, attr, dc, rect, row, column, selected):
-        palette = ui_palette()
-        value = table.GetCellValue(row, column)
-        dc.SetFont(attr.GetFont())
-        if not self.arrow:
-            background = table.GetLabelBackgroundColour()
-            dc.SetPen(wx.Pen(background))
-            dc.SetBrush(wx.Brush(background))
-            dc.DrawRectangle(rect)
-            dc.SetTextForeground(table.GetLabelTextColour())
-            _, text_height = dc.GetTextExtent(value)
-            dc.DrawText(value, rect.x + 6, rect.y + max(1, (rect.height - text_height) // 2))
-            return
-        problem = self.needs_attention(attr.GetBackgroundColour(), palette)
-        dc.SetPen(wx.Pen(palette.window))
-        dc.SetBrush(wx.Brush(palette.window))
-        dc.DrawRectangle(rect)
-        dc.SetPen(wx.Pen(palette.status[progress.MISSING] if problem else palette.highlight, 2))
-        dc.SetBrush(wx.TRANSPARENT_BRUSH)
-        dc.DrawRectangle(rect.x + 1, rect.y + 1, rect.width - 2, rect.height - 2)
-        if problem:
-            draw_status_icon(dc, progress.MISSING, rect.x + 3,
-                             rect.y + (rect.height - 14) // 2, palette)
-        text = value or 'Select…'
-        dc.SetTextForeground(palette.text if value else palette.muted)
-        clipped = wx.Control.Ellipsize(text, dc, wx.ELLIPSIZE_END,
-                                       max(0, rect.width - self.SLOT - 20))
-        _, text_height = dc.GetTextExtent(clipped)
-        dc.DrawText(clipped, rect.x + self.SLOT + 2,
-                    rect.y + max(1, (rect.height - text_height) // 2))
-        center_x = rect.GetRight() - 10
-        center_y = rect.y + rect.height // 2
-        dc.SetPen(wx.Pen(palette.text))
-        dc.SetBrush(wx.Brush(palette.text))
-        dc.DrawPolygon((wx.Point(center_x - 4, center_y - 2),
-                        wx.Point(center_x + 4, center_y - 2),
-                        wx.Point(center_x, center_y + 3)))
-
-
-class TableTextCell(wx.Panel):
-    """Vertically aligned read-only cell for a composed native table."""
-    def __init__(self, parent, label='', bold=False, background=None):
-        super().__init__(parent, style=wx.BORDER_SIMPLE)
-        self.text = wx.StaticText(self, label=label, style=wx.ST_ELLIPSIZE_END)
-        if bold:
-            font = self.text.GetFont()
-            font.SetWeight(wx.FONTWEIGHT_BOLD)
-            self.text.SetFont(font)
-        layout = wx.BoxSizer(wx.HORIZONTAL)
-        layout.Add(self.text, 1, wx.ALIGN_CENTER_VERTICAL | wx.LEFT | wx.RIGHT, 7)
-        self.SetSizer(layout)
-        self.set_colours(background or ui_palette().window, ui_palette().text)
-
-    def SetLabel(self, label):
-        self.text.SetLabel(label)
-
-    def GetLabel(self):
-        return self.text.GetLabel()
-
-    def set_colours(self, background, foreground):
-        self.SetBackgroundColour(background)
-        self.SetForegroundColour(foreground)
-        self.text.SetBackgroundColour(background)
-        self.text.SetForegroundColour(foreground)
-        self.Refresh()
-
-
-class TableDividerCell(wx.Panel):
-    """One segment of a contiguous divider across a composed table."""
-    def __init__(self, parent):
-        super().__init__(parent)
-        self.SetMinSize((-1, 9))
-        self.SetMaxSize((-1, 9))
-        self.Bind(wx.EVT_PAINT, self._paint)
-
-    def _paint(self, event):
-        palette = ui_palette()
-        dc = wx.PaintDC(self)
-        dc.SetBackground(wx.Brush(palette.window))
-        dc.Clear()
-        dc.SetPen(wx.Pen(palette.frame))
-        dc.DrawLine(0, 4, self.GetClientSize().width, 4)
-
-
-class ReadOnlyTable(grid.GridTableBase):
-    def __init__(self, headings, rows):
-        super().__init__()
-        self.headings, self.rows = tuple(headings), rows
-    def GetNumberRows(self): return len(self.rows)
-    def GetNumberCols(self): return len(self.headings)
-    def GetColLabelValue(self, col): return self.headings[col]
-    def GetValue(self, row, col):
-        return str(self.rows[row][col]) if col < len(self.rows[row]) else ''
-    def IsEmptyCell(self, row, col): return not self.GetValue(row, col)
-    def SetValue(self, row, col, value): pass
 
 
 class DataDialog(wx.Dialog):
@@ -1517,7 +920,7 @@ class FootprintAssignmentCtrl(EntryCell):
         self._style_entry(bool(self.selected) and self.valid)
 
 
-class WorkflowDialog(wx.Dialog):
+class WorkflowDialog(SteppedDialog):
     def __init__(self, parent=None, controller=None, pcbnew_module=None):
         super().__init__(parent, title='Connector to Interposer Workflow', size=(1320, 840),
                          style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
@@ -1566,53 +969,10 @@ class WorkflowDialog(wx.Dialog):
         self._status_labels = []
         self._persistent_headings = []
         self.readout_unit = 'mil'
-        outer = wx.BoxSizer(wx.VERTICAL)
-        outer.Add(self._build_toolbar(), 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, 8)
-
-        body = wx.BoxSizer(wx.HORIZONTAL)
-        navigation = wx.Panel(self)
-        navigation_sizer = wx.BoxSizer(wx.VERTICAL)
-        self.step_list = StepList(navigation, PAGES, progress.GROUPS)
-        step_width, step_height = self.step_list.best_size()
-        step_width = max(236, step_width)
-        self.step_list.SetMinSize((step_width, step_height))
-        self.step_list.SetMaxSize((step_width, step_height))
-        self.step_list.SetSelection(0)
-        self.step_list.Bind(wx.EVT_LISTBOX, self.select_step)
-        navigation_sizer.Add(self.step_list, 0)
-        self.about_box = wx.Panel(navigation, style=wx.BORDER_SIMPLE)
-        about_sizer = wx.BoxSizer(wx.VERTICAL)
-        self.about_title = wx.StaticText(self.about_box, label=PAGES[0])
-        about_font = self.about_title.GetFont()
-        about_font.SetWeight(wx.FONTWEIGHT_BOLD)
-        self.about_title.SetFont(about_font)
-        about_sizer.Add(self.about_title, 0, wx.LEFT | wx.RIGHT | wx.TOP, 10)
-        self.about_text = wx.StaticText(self.about_box, label=progress.ABOUT[PAGES[0]])
-        about_sizer.Add(self.about_text, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, 10)
-        self.checklist = ChecklistView(self.about_box, on_select=self._checklist_selected)
-        self.spotlight = Spotlight(self)
-        about_sizer.Add(self.checklist, 0, wx.EXPAND | wx.ALL, 10)
-        self.about_box.SetSizer(about_sizer)
-        self.about_box.SetMinSize((step_width, -1))
-        self.about_box.SetMaxSize((step_width, -1))
-        navigation_sizer.Add(self.about_box, 1, wx.EXPAND | wx.TOP, 10)
-        navigation.SetSizer(navigation_sizer)
-        body.Add(navigation, 0, wx.EXPAND | wx.ALL, 10)
-
-        self.book = wx.Simplebook(self, style=wx.BORDER_SIMPLE)
-        self.page_hosts = []
-        self.pages = []
-        for title in PAGES:
-            host = wx.Panel(self.book)
-            host.SetSizer(wx.BoxSizer(wx.VERTICAL))
-            panel = wx.ScrolledWindow(host)
-            panel.SetScrollRate(8, 8)
-            panel.SetSizer(wx.BoxSizer(wx.VERTICAL))
-            panel._workflow_page_host = host
-            host.GetSizer().Add(panel, 1, wx.EXPAND)
-            self.book.AddPage(host, title)
-            self.page_hosts.append(host)
-            self.pages.append(panel)
+        toolbar = self._build_toolbar()
+        self.build_shell(toolbar, PAGES, progress.GROUPS, progress.ABOUT[PAGES[0]],
+                         self.select_step, self._checklist_selected,
+                         messages=self.messages, messages_height=self.MESSAGES_HEIGHT)
         self.build_spreadsheet(self.pages[PAGES.index('Netlist source')])
         self.build_netclass_types(self.pages[PAGES.index('Netclass type')])
         self.build_layer_assignment(self.pages[PAGES.index('Layer assignment')])
@@ -1626,22 +986,6 @@ class WorkflowDialog(wx.Dialog):
         self.build_review(self.pages[PAGES.index('Review changes')])
         self.build_results(self.pages[PAGES.index('Apply / results')])
         self.book.Bind(wx.EVT_BOOKCTRL_PAGE_CHANGED, self.page_changed)
-        body.Add(self.book, 1, wx.EXPAND | wx.TOP | wx.RIGHT | wx.BOTTOM, 10)
-        outer.Add(body, 1, wx.EXPAND)
-
-        self.messages.SetMinSize((-1, self.MESSAGES_HEIGHT))
-        self.messages.Hide()
-        outer.Add(self.messages, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
-        self.SetSizer(outer)
-        display_index = wx.Display.GetFromPoint(wx.GetMousePosition())
-        if display_index == wx.NOT_FOUND:
-            display_index = 0
-        display_area = wx.Display(display_index).GetClientArea()
-        width = min(self.DEFAULT_SIZE[0], int(display_area.width * .95))
-        height = min(self.DEFAULT_SIZE[1], int(display_area.height * .92))
-        self.SetMinSize((min(980, width), min(640, height)))
-        self.SetSize((width, height))
-        self.CentreOnScreen()
         self.Bind(wx.EVT_CLOSE, self.close)
         self.Bind(wx.EVT_SYS_COLOUR_CHANGED, self.system_colours_changed)
         self.apply_theme()
@@ -1655,14 +999,12 @@ class WorkflowDialog(wx.Dialog):
             self.status.last = 'Ready'
         self._saved_snapshot = self._settings_snapshot()
 
-    DEFAULT_SIZE = (1280, 800)
     MESSAGES_HEIGHT = 170
 
     def _build_toolbar(self):
         """Window-level actions, with KiCad's own icons and tooltips."""
-        toolbar = wx.Panel(self)
+        toolbar = Toolbar(self)
         self.toolbar = toolbar
-        sizer = wx.BoxSizer(wx.HORIZONTAL)
         self.messages = wx.TextCtrl(
             self, style=wx.TE_MULTILINE | wx.TE_READONLY | wx.HSCROLL,
         )
@@ -1673,19 +1015,11 @@ class WorkflowDialog(wx.Dialog):
                              dark=ui_palette().dark)
 
         def tool(name, tip, handler):
-            control = ToolButton(toolbar, bitmaps[name])
-            control.SetToolTip(tip)
-            control.Bind(wx.EVT_BUTTON, self.guard(handler))
-            sizer.Add(control, 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 2)
-            return control
-
-        def separator():
-            line = wx.StaticLine(toolbar, style=wx.LI_VERTICAL, size=(-1, 24))
-            sizer.Add(line, 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT | wx.RIGHT, 8)
+            return toolbar.action(bitmaps[name], tip, self.guard(handler))
 
         self.previous_button = tool('left', 'Previous step', lambda event: self.navigate(-1))
         self.next_button = tool('right', 'Next step', lambda event: self.navigate(1))
-        separator()
+        toolbar.separator()
         self.save_button = tool(
             'save', 'Save workflow settings without applying board changes', self.save,
         )
@@ -1695,24 +1029,22 @@ class WorkflowDialog(wx.Dialog):
         self.reset_settings_button = tool(
             'undo', 'Reset the current workflow settings', self.reset_workflow_settings,
         )
-        separator()
+        toolbar.separator()
         self.refresh_libraries_button = tool(
             'reload', 'Refresh libraries', self.refresh_libraries,
         )
-        separator()
+        toolbar.separator()
         self.unit_button = UnitButton(
             toolbar, {unit: bitmaps[name] for unit, name in UnitButton.ICONS.items()},
             self.readout_unit,
             lambda unit: self.guard(lambda event: self.set_readout_unit(unit))(None),
         )
         self.unit_button.SetToolTip('Units of read-only values')
-        sizer.Add(self.unit_button, 0, wx.ALIGN_CENTER_VERTICAL)
-        separator()
-        self.messages_button = ToolButton(toolbar, bitmaps['info'], toggle=True)
-        self.messages_button.SetToolTip('Show messages')
-        self.messages_button.Bind(wx.EVT_BUTTON, self.toggle_messages)
-        sizer.Add(self.messages_button, 0, wx.ALIGN_CENTER_VERTICAL)
-        toolbar.SetSizer(sizer)
+        toolbar.GetSizer().Add(self.unit_button, 0, wx.ALIGN_CENTER_VERTICAL)
+        toolbar.separator()
+        self.messages_button = toolbar.action(
+            bitmaps['info'], 'Show messages', self.toggle_messages, toggle=True, gap=0,
+        )
         return toolbar
 
     def set_readout_unit(self, unit):
@@ -1751,20 +1083,7 @@ class WorkflowDialog(wx.Dialog):
             if step == current:
                 self.checklist.set_lines(lines)
         self.step_list.set_statuses(statuses)
-        if self.about_title.GetLabel() != current:
-            self.about_title.SetLabel(current)
-        width = max(120, self.about_box.GetClientSize().width - 22)
-        if getattr(self, '_about_wrapped', None) != (current, width):
-            self._about_wrapped = (current, width)
-            # Wrap here: GTK's own wrapping reports a stale best height.
-            from wx.lib.wordwrap import wordwrap
-            dc = wx.ClientDC(self.about_text)
-            dc.SetFont(self.about_text.GetFont())
-            text = '\n'.join(line.rstrip() for line in
-                             wordwrap(progress.ABOUT[current], width, dc).split('\n'))
-            self.about_text.SetLabel(text)
-            self.about_text.SetMinSize((-1, dc.GetMultiLineTextExtent(text)[1] + 4))
-        self.about_box.Layout()
+        self.describe_step(current, progress.ABOUT[current])
 
     def select_step(self, event):
         self._disarm_pick()
@@ -1950,26 +1269,6 @@ class WorkflowDialog(wx.Dialog):
         event.GetEventObject().SetToolTip('')
         event.Skip()
 
-    @staticmethod
-    def _fit_grid_contents(view, columns):
-        """Size a compact grid from its headers, values and bounded column roles."""
-        dc = wx.ClientDC(view)
-        for column, (values, minimum, maximum, *extra) in enumerate(columns):
-            dc.SetFont(view.GetLabelFont())
-            measured = dc.GetTextExtent(view.GetColLabelValue(column))[0]
-            dc.SetFont(view.GetDefaultCellFont())
-            measured = max(
-                [measured] + [dc.GetTextExtent(str(value))[0] for value in values],
-            )
-            view.SetColSize(column, max(minimum, min(maximum, measured + 28 + sum(extra))))
-        width = sum(view.GetColSize(column) for column in range(view.GetNumberCols()))
-        width += view.GetNumberCols() + 2
-        height = view.GetColLabelSize() + sum(
-            view.GetRowSize(row) for row in range(view.GetNumberRows())
-        ) + 2
-        view.SetMinSize((width, height))
-        view.SetMaxSize((width, height))
-
     def _show_grid_choice_menu(self, view, row, column, choices, on_choice):
         """Open a synchronous native menu for a rendered table assignment cell."""
         if self._closing or row < 0 or column < 0:
@@ -2044,21 +1343,6 @@ class WorkflowDialog(wx.Dialog):
             control.SetBackgroundColour(palette.panel)
             control.SetForegroundColour(palette.text)
 
-    @staticmethod
-    def _assignment_table(parent, columns):
-        """Create a bordered table surface with a semantic window-colour inset."""
-        palette = ui_palette()
-        surface = wx.Panel(parent, style=wx.BORDER_SIMPLE)
-        surface.SetBackgroundColour(palette.window)
-        inset = wx.BoxSizer(wx.VERTICAL)
-        table = wx.Panel(surface)
-        table.SetBackgroundColour(palette.window)
-        cells = wx.FlexGridSizer(cols=columns, hgap=0, vgap=0)
-        table.SetSizer(cells)
-        inset.Add(table, 0, wx.ALL, 4)
-        surface.SetSizer(inset)
-        return surface, table, cells
-
     def _style_mapper_theme(self):
         palette = ui_palette()
         for column in range(self.mapper.GetNumberCols()):
@@ -2075,12 +1359,7 @@ class WorkflowDialog(wx.Dialog):
     def apply_theme(self):
         """Reapply semantic colours after startup or an operating-system theme change."""
         palette = ui_palette()
-        self.step_list.apply_theme()
-        self.about_box.SetBackgroundColour(palette.info)
-        for control in (self.about_title, self.about_text):
-            control.SetBackgroundColour(palette.info)
-            control.SetForegroundColour(palette.text)
-        self.checklist.Refresh()
+        self.theme_navigation(palette)
         for control in self._persistent_headings:
             self._style_heading(control)
         self._style_table_data_cell(self.interposer_ref_display)
@@ -2534,7 +1813,7 @@ class WorkflowDialog(wx.Dialog):
                 self.mapper.SetCellValue(0, grid_column, by_column.get(source_column, ''))
             self._render_mapping_preview(table, mapped)
             self._style_assignment_row()
-            self._fit_grid_contents(self.mapper, (
+            fit_grid_contents(self.mapper, (
                 ((), 0, 0),
                 ([self.mapper.GetCellValue(row, 1)
                   for row in range(1, self.mapper.GetNumberRows())], 72, 96),
@@ -2733,7 +2012,7 @@ class WorkflowDialog(wx.Dialog):
                     view.SetReadOnly(row, column)
             view.SetReadOnly(row, 3)
             self._style_netclass_type_cell(row)
-        self._fit_grid_contents(view, (
+        fit_grid_contents(view, (
             (column_values[0], 110, 240),
             (column_values[1], 60, 90),
             (column_values[2], 110, 260),
@@ -2894,7 +2173,7 @@ class WorkflowDialog(wx.Dialog):
                 self.layer_map.SetCellValue(row, 1, self.controller.config['layer_mapping'].get(name, ''))
                 self.layer_map.SetReadOnly(row, 1)
                 self._style_layer_assignment_cell(row)
-            self._fit_grid_contents(self.layer_map, (
+            fit_grid_contents(self.layer_map, (
                 (names, 120, 220),
                 (self.controller.copper_layers, 110, 220),
             ))
@@ -3065,17 +2344,13 @@ class WorkflowDialog(wx.Dialog):
         interposer = wx.BoxSizer(wx.VERTICAL)
         interposer_box.SetSizer(interposer)
         # Same place as on the other two tabs, so flipping tabs moves nothing.
-        self.interposer_assignment_filter = wx.SearchCtrl(
-            interposer_box, style=wx.TE_PROCESS_ENTER)
-        self.interposer_assignment_filter.SetDescriptiveText('Search')
-        self.interposer_assignment_filter.SetMinSize((330, -1))
-        self.interposer_assignment_filter.SetMaxSize((330, -1))
-        self.interposer_assignment_filter.Bind(
-            wx.EVT_TEXT, lambda event: self._filter_interposer_assignment())
+        self.interposer_assignment_filter = table_search(
+            interposer_box, lambda event: self._filter_interposer_assignment(), width=330,
+        )
         interposer.Add(self.interposer_assignment_filter, 0, wx.LEFT | wx.RIGHT | wx.TOP, 8)
         (self.interposer_assignment_surface,
          self.interposer_assignment_table,
-         self.interposer_assignment_grid) = self._assignment_table(interposer_box, 5)
+         self.interposer_assignment_grid) = assignment_table(interposer_box, 5)
         for label, width in (
                 ('Ref des', 100), ('Pins used', 85), ('Symbol pins', 90),
                 ('Symbol', 280), ('Footprint', 300)):
@@ -3125,15 +2400,13 @@ class WorkflowDialog(wx.Dialog):
         gangs_box = wx.Panel(self.assignment_notebook)
         gangs = wx.BoxSizer(wx.VERTICAL)
         gangs_box.SetSizer(gangs)
-        self.assignment_filter = wx.SearchCtrl(gangs_box, style=wx.TE_PROCESS_ENTER)
-        self.assignment_filter.SetDescriptiveText('Search')
-        self.assignment_filter.SetMinSize((330, -1))
-        self.assignment_filter.SetMaxSize((330, -1))
-        self.assignment_filter.Bind(wx.EVT_TEXT, lambda event: self.refresh_connector_assignments(True))
+        self.assignment_filter = table_search(
+            gangs_box, lambda event: self.refresh_connector_assignments(True), width=330,
+        )
         gangs.Add(self.assignment_filter, 0, wx.LEFT | wx.RIGHT | wx.TOP, 8)
         (self.gang_assignment_rows,
          self.gang_assignment_table,
-         _assignment_grid) = self._assignment_table(gangs_box, 4)
+         _assignment_grid) = assignment_table(gangs_box, 4)
         gangs.Add(self.gang_assignment_rows, 0, wx.ALL, 8)
         self.gang_assignment_status = self.status_label(gangs_box, '0 of 0 gangs assigned')
         gangs.Add(self.gang_assignment_status, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 8)
@@ -3145,17 +2418,13 @@ class WorkflowDialog(wx.Dialog):
         dc_box = wx.Panel(self.assignment_notebook)
         dc = wx.BoxSizer(wx.VERTICAL)
         dc_box.SetSizer(dc)
-        self.dc_assignment_filter = wx.SearchCtrl(dc_box, style=wx.TE_PROCESS_ENTER)
-        self.dc_assignment_filter.SetDescriptiveText('Search')
-        self.dc_assignment_filter.SetMinSize((330, -1))
-        self.dc_assignment_filter.SetMaxSize((330, -1))
-        self.dc_assignment_filter.Bind(
-            wx.EVT_TEXT, lambda event: self.refresh_connector_assignments(True),
+        self.dc_assignment_filter = table_search(
+            dc_box, lambda event: self.refresh_connector_assignments(True), width=330,
         )
         dc.Add(self.dc_assignment_filter, 0, wx.LEFT | wx.RIGHT | wx.TOP, 8)
         (self.dc_assignment_rows,
          self.dc_assignment_table,
-         _dc_grid) = self._assignment_table(dc_box, 5)
+         _dc_grid) = assignment_table(dc_box, 5)
         dc.Add(self.dc_assignment_rows, 0, wx.ALL, 8)
         self.dc_assignment_status = self.status_label(dc_box, '0 of 0 DC connectors assigned')
         dc.Add(self.dc_assignment_status, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 8)
@@ -3813,9 +3082,9 @@ class WorkflowDialog(wx.Dialog):
 
         selector_box = wx.StaticBox(panel, label='RF gangs')
         selector = wx.StaticBoxSizer(selector_box, wx.VERTICAL)
-        self.gang_filter = wx.SearchCtrl(selector_box, style=wx.TE_PROCESS_ENTER)
-        self.gang_filter.SetDescriptiveText('Search')
-        self.gang_filter.Bind(wx.EVT_TEXT, lambda event: self.refresh_gang_list())
+        self.gang_filter = table_search(
+            selector_box, lambda event: self.refresh_gang_list(),
+        )
         selector.Add(self.gang_filter, 0, wx.EXPAND | wx.ALL, 8)
         selector_box.SetMinSize((225, -1))
         selector_box.SetMaxSize((240, -1))
@@ -4421,9 +3690,9 @@ class WorkflowDialog(wx.Dialog):
             'Unassigned requirements do not block Review changes or board generation.',
         )
         controls = wx.BoxSizer(wx.HORIZONTAL)
-        self.transition_filter = wx.SearchCtrl(panel, style=wx.TE_PROCESS_ENTER)
-        self.transition_filter.SetDescriptiveText('Search')
-        self.transition_filter.Bind(wx.EVT_TEXT, lambda event: self.refresh_rf_transitions())
+        self.transition_filter = table_search(
+            panel, lambda event: self.refresh_rf_transitions(),
+        )
         controls.Add(self.transition_filter, 1, wx.RIGHT, 8)
         self.transition_status_filter = wx.Choice(
             panel, choices=['All statuses', 'Ready', 'Not assigned', 'Blocked'],
