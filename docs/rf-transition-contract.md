@@ -31,9 +31,9 @@ defines authoring behavior and the saved artifact format.
   reader rejects additional copper graphics and unsupported signal shapes,
   including non-plated signal holes and custom signal lands.
 
-A back-mounted connector uses a source drawn for the back and its own
-transition. The connector and transition use literal layer names and retain
-their authored side.
+A single front-authored connector footprint serves either mounting side. Flip
+the placed footprint for back mounting. Author the transition for the chosen
+side and exit layer using literal copper layers.
 
 ## Transition geometry and checks
 
@@ -180,5 +180,5 @@ These behaviors were verified on a six-layer board with KiCad 10.0.8.
 | Agreed requirement | Current behavior |
 |---|---|
 | Ground via land sizes come from the via padstack on every layer. | The Designer still accepts separate per-layer enlargements through `tuned_ground_copper`. |
-| Pin 1, pin 2 and front mounting are the default path, with overrides in **Pinout**. | The wx Designer asks for the roles and side every time a source is selected, prefilled with those defaults. |
+| Pin mapping defaults to 1 and 2, with overrides in **Pinout**. The same footprint supports front and back mounting. | The Designer prompts for both roles and side on every selection and requires a back-authored footprint for back mounting. |
 | The default 21 mil SMD tuning diameter belongs one layer from the exit toward the mount. | The generator sets it on `In1.Cu` for both mounting sides. |

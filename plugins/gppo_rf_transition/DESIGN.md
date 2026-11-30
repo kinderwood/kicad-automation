@@ -18,9 +18,11 @@ treatments remain exploratory. [RF Transition Designer proposal](https://www.fig
    Provide **New** and **Duplicate** and set the name here. Duplicating
    copies the settings, retains incompatible values and shows validation
    errors so the librarian can resolve them.
-2. **Connector.** Select a librarian-approved source footprint. Expose
-   pad-role and mount-side overrides in a separate **Pinout** tab. Use pin 1
-   for signal, pin 2 for ground and front mounting by default.
+2. **Connector.** Select a librarian-approved source footprint. Show the mounting side here, defaulting to front. Keep the pad mapping
+   on **Pinout**, with pad 1 for signal and pad 2 for ground. If the mapping
+   fails inspection, keep the selection and mapping, show a red X in the
+   blue checklist box, and take the user to the offending setting when they
+   click the finding. Recheck after the user edits the mapping.
 3. **Layers.** Set the PCB copper layer count and the signal exit layer.
 4. **Transition.** Organize the geometry controls in tabs. Show fit-to-view
    plan and cross-section previews here. The plan view displays one opaque
