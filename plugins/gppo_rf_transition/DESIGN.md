@@ -70,7 +70,9 @@ Status. Give the name the strongest emphasis and the state the next strongest.
    (right) and write a zero default clock. The proposed UI has no clock field.
    Workflow applies the gang’s connector rotation to the footprint and
    transition together during placement. In the **Layers** tab, show Layer,
-   Base copper, Tuned copper ⌀ and Antipad ⌀ in that order.
+   Base copper, Tuned copper ⌀ and Antipad ⌀ in that order. Selecting a row
+   shows that physical layer in the plan view. On taller stacks, scroll the
+   layer rows within the table while the headings and previews stay visible.
    Base copper is a readout of the footprint or generated copper on that layer
    before signal tuning. **Use base** keeps that feature as drawn. A numeric
    entry specifies the finished signal copper diameter on that layer. The ground via pad diameter comes from the
