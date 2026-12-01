@@ -20,13 +20,13 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - name: Install KiCad 10.0.8
-        run: winget install --id KiCad.KiCad --exact --version 10.0.8 --source winget --silent --disable-interactivity --accept-source-agreements --accept-package-agreements
+        run: winget install --id KiCad.KiCad --exact --version 10.0.8 --source winget --location "$env:RUNNER_TEMP\KiCad" --silent --disable-interactivity --accept-source-agreements --accept-package-agreements
       - name: Open the Library and return from another step
         run: |
-          $root = "$env:ProgramFiles\KiCad"
-          $python = (Get-ChildItem $root -Recurse -Filter python.exe | Select-Object -First 1).FullName
-          $bin = (Get-ChildItem $root -Recurse -Filter kicad-cli.exe | Select-Object -First 1).DirectoryName
-          $bindings = (Get-ChildItem $root -Recurse -Filter pcbnew.py | Select-Object -First 1).DirectoryName
+          $root = "$env:RUNNER_TEMP\KiCad"
+          $python = (Get-ChildItem -LiteralPath $root -Recurse -Filter python.exe | Select-Object -First 1).FullName
+          $bin = (Get-ChildItem -LiteralPath $root -Recurse -Filter kicad-cli.exe | Select-Object -First 1).DirectoryName
+          $bindings = (Get-ChildItem -LiteralPath $root -Recurse -Filter pcbnew.py | Select-Object -First 1).DirectoryName
           if (!$python -or !$bin -or !$bindings) { throw "KiCad installation is missing Python or pcbnew" }
           $env:PATH = "$bin;$env:PATH"
           $env:PYTHONPATH = "$bindings;$PWD"
