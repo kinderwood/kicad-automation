@@ -113,7 +113,9 @@ Status. Give the name the strongest emphasis and the state the next strongest.
    keeps signal copper in the red family and ground copper in gold, with a
    white bore interior and grey pin. In Realistic, render the copper lands,
    barrels, planes and traces as the same material. Use subtle surface
-   shading and highlights to show their shape. Fill etched copper clearances with
+   shading and highlights to show their shape. Use a warm neutral connector
+   insulator. Keep the PTH bore continuous behind the pin through every
+   dielectric and copper layer, with annular lands joining its plated walls. Fill etched copper clearances with
    the board dielectric hue and a subtly flatter gradient than the surrounding laminate. Draw each land at its pad diameter, including
    shared lands between microvias. A through ground via has
    one straight copper-filled barrel from L1 to LN. In Realistic, use the same copper finish
