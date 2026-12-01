@@ -30,7 +30,7 @@ jobs:
       image: ghcr.io/kicad/kicad:${{ matrix.image }}
       options: --user 0:0
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Run KiCad integration tests
         env:
           KICAD_USE_SYSTEM: "1"
@@ -52,8 +52,8 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/configure-pages@v5
+      - uses: actions/checkout@v6
+      - uses: actions/configure-pages@v6
       - name: Install validation dependencies
         run: python -m pip install -r requirements-dev.txt
       - name: Build PCM repository
@@ -66,9 +66,9 @@ jobs:
             --base-url "https://${OWNER}.github.io/${repo_name}/kicad" \
             --output-dir site/kicad
           python scripts/test_pcm.py site/kicad
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: site
       - name: Deploy GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
