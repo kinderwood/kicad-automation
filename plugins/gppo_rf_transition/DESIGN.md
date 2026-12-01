@@ -85,8 +85,8 @@ Status. Give the name the strongest emphasis and the state the next strongest.
    ground via stack. Enclose the tabbed editor in a native static box labeled
    **Transition definition** on the left. The matching **Transition preview** box on the right encloses
    two titled boxes, **Plan view** above **Cross-section**. Each contains its
-   own controls and drawing. Beside the plan layer selector, ↑ steps one
-   physical layer toward L1 and ↓ steps one toward LN, on either mount side. Follow Workflow’s **Define RF gangs** step for the group border,
+   own controls and drawing. Beside the plan layer selector, use solid caret buttons: ▲ steps one
+   physical layer toward L1 and ▼ steps one toward LN, on either mount side. Follow Workflow’s **Define RF gangs** step for the group border,
    8 px inset and 8 px gap between panes. Keep both drawings in place on
    all four tabs. Align both edges of the Channel width readout with the
    Trace width field above it.
