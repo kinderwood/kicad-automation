@@ -10,8 +10,8 @@ for connector geometry. [RF transition contract](../../docs/rf-transition-contra
 ## Authoring UI
 
 The first three steps and their supporting views are the visual specification
-for development and review. Step 4 remains in design.
-[RF visual Spec](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=528-2) · [Transition geometry proposal](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=571-1902)
+for development and review. Step 4 is ready for visual review before promotion to Spec.
+[RF visual Spec](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=528-2) · [Transition spec review](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=571-1902)
 
 Use the [shared shell](../../libraries/kicad_ui/README.md), its
 [table and shell design notes](../../libraries/kicad_ui/DESIGN.md) and the
@@ -73,7 +73,7 @@ Status. Give the name the strongest emphasis and the state the next strongest.
    the gap. Use the Workflow read-only cell for both calculated values, with a separate
    label and the unit beside the value.
    Omit captions summarizing extent, pitch, trace length or via construction. Author the exit along local +X
-   (right) and write a zero default clock. The proposed UI has no clock field.
+   (right) and write a zero default clock. Keep clock out of the editor.
    Workflow applies the gang’s connector rotation to the footprint and
    transition together during placement. In the **Layers** tab, show Layer,
    Base copper, Tuned copper ⌀ and Antipad ⌀ in that order. Selecting a row
@@ -91,53 +91,59 @@ Status. Give the name the strongest emphasis and the state the next strongest.
    all four tabs. Align both edges of the Channel width readout with the
    Trace width field above it.
 
-   Full-window views at 1280 × 800 · [Signal vias](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=571-1902) · [Ground vias](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=571-2133) · [Signal exit](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=571-2406) · [Layers](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=571-2656)
 
-   The cross-section shows the actual
-   via construction, including a PTH stub or a stacked microvia chain and
-   its opposing ground disc as applicable. Draw the disc to the outer tangent
-   of the ground via lands. Fit the plan to the transition and show one opaque
-   physical layer at a time. The layer selector, caret buttons and Layers table
-   all select which layer the plan displays. Offer optional dimensions for via hole and pad, antipad,
-   signal width, ground gap, channel width, ring diameter, via diameter and
-   pad. Use two mutually exclusive radio buttons for the cross-section: **Flat**
-   first and selected on opening, then **Realistic**. Both modes show the
-   same geometry. On the exit layer, draw the trace and its clearance through
-   the right edge of the plan. In the longitudinal cross-section, draw the
-   signal continuously to the same edge. This continuation represents the
-   adjoining board route. The saved exit length still ends at the handoff.
+### Transition visual review
 
-   For a PTH signal pin, start the visible exit trace at the exit-side barrel
-   wall. Use the same cross-section geometry and horizontal scale in both modes.
-   Scale the bore from the footprint hole diameter and the lands from their copper
-   diameters. Pin fit and plating thickness are illustrative: in the examples
-   the pin is two-thirds of the bore diameter and each cut wall is 9% of it,
-   drawn outward so the bore and pin clearance stay intact. In Flat, use the darkest copper tone for lands, a middle tone
-   for via barrels and the lightest tone for plane metal and traces. Flat
-   keeps signal copper in the red family and ground copper in gold, with a
-   white bore interior and grey pin. In Realistic, render the copper lands,
-   barrels, planes and traces as the same material. Use subtle surface
-   shading and highlights to show their shape. Use a warm neutral connector
-   insulator. Keep the PTH bore continuous behind the pin through every
-   dielectric and copper layer, with annular lands joining its plated walls.
-   Show a narrow shaded inner copper surface beside the brighter cut wall and
-   a visible neutral gap between it and the pin. Fill etched copper clearances with
-   the board dielectric hue and a subtly flatter gradient than the surrounding laminate. Draw each land at its pad diameter, including
-   shared lands between microvias. A through ground via has
-   one straight copper-filled barrel from L1 to LN. In Realistic, use the same copper finish
-   and highlight across the width of through vias and microvias, on both nets. Stacked ground microvias
-   show individual adjacent-layer segments. On an SMD example with a through
-   ground ring, show the ground vias continuing past the opposing disc.
+Each tab has one 1280 × 800 reference screen on the left. The examples to its right show what changes within that tab.
 
-   Plan copper follows the physical layer on either mount side. L1 is red and
-   LN is blue. From L2, repeat green, orange, teal and rose up to L(N−1).
-   Keep the physical layer number visible when colours repeat.
-   [Layer sequence](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=618-352). Clearance exposes the
-   canvas. Flat cross-section colours identify materials and signal or ground
-   roles across layers. Use the bound swatches in Figma when implementing the
-   previews. [Plan palette](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=593-420) · [Flat palette](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=593-394) · [Through ground ring with SMD signal](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=593-484)
+| Tab | Nominal screen and variations |
+| --- | --- |
+| [Signal vias](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=632-740) | PTH default with disabled microvia fields; enabled SMD inputs and six-layer preview. |
+| [Ground vias](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=632-741) | Stacked and staggered microvias. Through vias with invalid copied dimensions, their field markers and corresponding checklist findings. |
+| [Signal exit](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=632-742) | Transmission line geometry and calculated channel width. Compare Flat and Realistic at the same scale. |
+| [Layers](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=632-743) | Four-layer PTH, six-layer SMD and a 30-layer table with scrolling rows beneath a fixed header. |
 
-   [Realistic view](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=583-75)
+### Plan view
+
+Fit the transition to the canvas. Show one opaque physical layer on a dark
+drawing surface in both application themes. The layer selector, caret buttons
+and Layers table select the same layer. Dimensions can be turned on or off.
+Show sizes for the signal hole and pad, antipad, trace, ground gap, channel,
+ring diameter, and ground via hole and pad. On the exit layer, continue the
+trace and its clearance to the right edge. This depicts the adjoining board
+route. The saved trace and clearance corridor end at the handoff.
+[Dimensions and physical-layer examples](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=632-744)
+
+Copper colour follows physical layer number on either mount side. L1 is red
+and LN is blue. From L2 through L(N−1), repeat green, orange, teal and rose.
+Always display the physical layer number. Clearances expose the dark canvas.
+Use the bound Figma swatches for copper, lands, holes and dimension marks.
+[Palette and sequence](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=632-746)
+
+### Cross-section
+
+Use two mutually exclusive radio buttons, **Flat** first and selected on opening,
+then **Realistic**. Both show the same longitudinal cut and horizontal scale.
+Draw the PTH stub or adjacent-layer signal microvias, lands at their actual pad
+diameters, and the opposing SMD ground disc out to the outer tangent of the ground
+via lands. A through ground via continues to the opposite face, including past
+the SMD disc. Stacked microvias meet at shared lands. Continue the exit trace to
+the right edge as in the plan. [Construction and finish examples](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=632-745)
+
+For a PTH signal pin, scale the bore from the footprint hole diameter. In the
+examples the pin is two-thirds of the bore diameter and each cut wall is 9%,
+drawn outward to preserve the loose-pin clearance. These two proportions are
+illustrative. Start the visible exit trace at the exit-side barrel wall.
+
+- **Flat** uses red for signal copper and gold for ground. Lands are darkest,
+  barrels are midtone, and planes and traces are lightest. Show the grey pin
+  against a white bore.
+- **Realistic** uses material shading. Use a warm neutral connector insulator.
+  Keep the PTH bore continuous behind the pin, with a visible neutral gap, a
+  narrow shaded inner surface and a brighter cut wall joined to the annular
+  lands. Fill etched clearances with the board dielectric hue and a slightly
+  flatter gradient. Give through vias and microvias the same copper finish,
+  with the highlight across the barrel width.
 
 Transitions Library and Connector both use the
 [family sizing rules for browsing tables](../../docs/plugin-ui.md#size-the-stepped-shell-and-browsing-tables).
