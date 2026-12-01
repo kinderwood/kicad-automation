@@ -1124,8 +1124,8 @@ class RFNativeTests(unittest.TestCase):
                 app.Yield()
                 self.assertEqual(dialog.book.GetSelection(), 1)
                 self.assertEqual(connector.table.results.GetItemCount(), 4)
-                self.assertFalse(dialog.mount_side.IsShownOnScreen())
-                self.assertEqual(dialog.mount_side.GetStringSelection(), "Front")
+                self.assertFalse(dialog.layers.mount_side.IsShownOnScreen())
+                self.assertEqual(dialog.layers.mount_side.GetStringSelection(), "Front")
                 self.assertEqual(dialog.checklist.lines[1].status, OPTIONAL)
                 self.assertEqual(connector.pinout_values, ("1", "2"))
 
@@ -1176,15 +1176,15 @@ class RFNativeTests(unittest.TestCase):
                 editor.editor.SetValue(json.dumps(params))
                 dialog.show_step(2)
                 app.Yield()
-                self.assertTrue(dialog.mount_side.IsShownOnScreen())
-                self.assertTrue(editor.editor.IsShownOnScreen())
-                choose(dialog.mount_side, "Back")
+                self.assertTrue(dialog.layers.mount_side.IsShownOnScreen())
+                self.assertFalse(editor.editor.IsShownOnScreen())
+                choose(dialog.layers.mount_side, "Back")
                 self.assertEqual(dialog.step_list.statuses[1], DONE)
                 self.assertFalse(dialog.save_button.IsEnabled())
                 self.assertIn("ineligible for this transition", str(dialog.validation_error))
                 self.assertEqual(json.loads(editor.editor.GetValue()), params)
                 dialog.show_step(3)
-                self.assertFalse(dialog.mount_side.IsShownOnScreen())
+                self.assertFalse(dialog.layers.mount_side.IsShownOnScreen())
 
                 # Opening restores the pinned identity through the library nickname and exact bytes.
                 pinned = rf.make_artifact(rf.default_recipe(read_base_part(pth, approved=True)), "saved")
@@ -1203,8 +1203,8 @@ class RFNativeTests(unittest.TestCase):
 
                 # Only Layers shows Mount side, and Save/Open restores the selected mount face.
                 dialog.show_step(2)
-                self.assertEqual(dialog.mount_side.GetStringSelection(), "Front")
-                choose(dialog.mount_side, "Back")
+                self.assertEqual(dialog.layers.mount_side.GetStringSelection(), "Front")
+                choose(dialog.layers.mount_side, "Back")
                 self.assertEqual(dialog.candidate["compatibility"]["side"], "back")
                 with patch.object(dialog, "confirm_replace", return_value=True):
                     self.assertTrue(dialog.save_transition())
@@ -1212,9 +1212,9 @@ class RFNativeTests(unittest.TestCase):
                 self.assertEqual(saved_back["compatibility"]["side"], "back")
                 self.assertEqual(saved_back["payload"]["layer_roles"]["mount"], 4)
                 dialog.open_transition(front_path)
-                self.assertEqual(dialog.mount_side.GetStringSelection(), "Front")
+                self.assertEqual(dialog.layers.mount_side.GetStringSelection(), "Front")
                 dialog.open_transition(pinned_path)
-                self.assertEqual(dialog.mount_side.GetStringSelection(), "Back")
+                self.assertEqual(dialog.layers.mount_side.GetStringSelection(), "Back")
                 self.assertEqual(connector.side, "back")
                 dialog.open_transition(front_path)
                 dialog.show_step(1)
@@ -1239,6 +1239,128 @@ class RFNativeTests(unittest.TestCase):
                 self.assertFalse(dialog.save_button.IsEnabled())
                 dialog.go_to_finding(1, dialog.checklist.lines[1])
                 self.assertIs(dialog.spotlight.target, connector.signal_pad)
+            finally:
+                dialog.Destroy()
+                app.Yield()
+
+    @unittest.skipUnless(os.environ.get("DISPLAY"), "native wx Layers requires a display")
+    def test_native_layers_hold_exit_and_round_trip_recipe(self):
+        import wx
+        from gppo_rf_transition.kicad_ui.status import DONE, MISSING
+        from gppo_rf_transition.plugin import RFDesignerDialog
+
+        app = wx.GetApp() or wx.App(False)
+        with tempfile.TemporaryDirectory() as temporary:
+            library = Path(temporary)
+            config = wx.FileConfig(localFilename=str(library / "config"), style=wx.CONFIG_USE_LOCAL_FILE)
+            config.Write("library_folder", str(library))
+            recipe = rf.default_recipe(pth_part(), 10, 5)
+            recipe["parameters"]["clock_deg"] = 12.0
+            source = rf.save_artifact(library, rf.make_artifact(recipe, "layers"))
+            dialog = RFDesignerDialog(config=config, connector_catalog=lambda: [])
+            layers, editor = dialog.layers, dialog.recipe_editor.editor
+
+            def choose(control, value):
+                self.assertTrue(control.SetStringSelection(value))
+                event = wx.CommandEvent(wx.EVT_CHOICE.typeId, control.GetId())
+                event.SetEventObject(control)
+                control.GetEventHandler().ProcessEvent(event)
+
+            def spin_to(count):
+                control = layers.copper_count
+                control.SetValue(count)
+                event = wx.SpinEvent(wx.EVT_SPINCTRL.typeId, control.GetId())
+                event.SetPosition(count)
+                event.SetEventObject(control)
+                control.GetEventHandler().ProcessEvent(event)
+
+            def type_count(text, event_type):
+                control = layers.copper_count
+                control.SetValue(text)
+                event = wx.CommandEvent(event_type, control.GetId())
+                event.SetEventObject(control)
+                control.GetEventHandler().ProcessEvent(event)
+
+            try:
+                dialog.Show()
+                dialog.open_transition(source)
+                dialog.show_step(2)
+                app.Yield()
+                self.assertEqual(dialog.book.GetSelection(), 2)
+                self.assertEqual((layers.copper_count.GetMin(), layers.copper_count.GetMax()), (3, 30))
+                self.assertEqual(layers.copper_count.GetValue(), 10)
+                self.assertEqual(layers.signal_exit.GetItems(), [f"L{n}" for n in range(2, 10)])
+                self.assertEqual(layers.signal_exit.GetStringSelection(), "L5")
+                self.assertEqual([line.status for line in dialog.checklist.lines], [DONE, DONE])
+                self.assertFalse(dialog.save_button.IsEnabled())
+
+                # An unfinished first digit does not commit a resize or discard the exit.
+                type_count("3", wx.EVT_TEXT.typeId)
+                self.assertEqual(json.loads(editor.GetValue())["copper_layer_count"], 10)
+                self.assertEqual(layers.exit_layer, 5)
+                type_count("30", wx.EVT_TEXT_ENTER.typeId)
+                self.assertEqual(layers.copper_layer_count, 30)
+                self.assertEqual(layers.exit_layer, 5)
+                type_count("31", wx.EVT_TEXT_ENTER.typeId)
+                self.assertEqual(layers.copper_layer_count, 30)
+                self.assertEqual(layers.copper_count.GetTextValue(), "30")
+                self.assertEqual(layers.exit_layer, 5)
+
+                spin_to(9)
+                self.assertEqual(layers.exit_layer, 5)
+                choose(layers.mount_side, "Back")
+                spin_to(4)
+                self.assertEqual(layers.signal_exit.GetStringSelection(), "Select layer")
+                self.assertEqual(layers.signal_exit.GetItems(), ["Select layer", "L2", "L3"])
+                self.assertIsNone(json.loads(editor.GetValue())["signal_layer"])
+                self.assertEqual((layers.cross_section.count, layers.cross_section.exit_layer,
+                                  layers.cross_section.side), (4, None, "back"))
+                self.assertEqual([line.status for line in dialog.checklist.lines], [DONE, MISSING])
+                self.assertEqual(dialog.step_list.statuses[2:], [MISSING, DONE])
+                self.assertFalse(dialog.save_button.IsEnabled())
+                dialog.go_to_finding(1, dialog.checklist.lines[1])
+                self.assertIs(dialog.spotlight.target, layers.signal_exit)
+
+                spin_to(8)
+                self.assertIsNone(layers.exit_layer)
+                choose(layers.signal_exit, "L4")
+                self.assertEqual(layers.signal_exit.GetItems(), [f"L{n}" for n in range(2, 8)])
+                self.assertEqual(dialog.candidate["payload"]["layer_roles"], {"mount": 8, "signal": 4})
+                self.assertEqual(json.loads(editor.GetValue())["clock_deg"], 12.0)
+                with patch.object(dialog, "confirm_replace", return_value=True):
+                    self.assertTrue(dialog.save_transition())
+                saved = rf.load_artifact(source, reopen=True)
+                self.assertEqual(saved["recipe"]["parameters"]["copper_layer_count"], 8)
+                self.assertEqual(saved["recipe"]["parameters"]["signal_layer"], 4)
+                self.assertEqual(saved["compatibility"]["side"], "back")
+                other = rf.save_artifact(library, rf.make_artifact(recipe, "other"))
+                dialog.open_transition(other)
+                self.assertEqual(layers.copper_count.GetValue(), 10)
+                dialog.open_transition(source)
+                self.assertEqual(layers.copper_count.GetValue(), 8)
+                self.assertEqual(layers.signal_exit.GetStringSelection(), "L4")
+                self.assertEqual(layers.mount_side.GetStringSelection(), "Back")
+
+                dialog.show_step(3)
+                params = json.loads(editor.GetValue())
+                params.update(copper_layer_count=6, signal_layer=3, clock_deg=20.0)
+                editor.SetValue(json.dumps(params))
+                dialog.show_step(2)
+                self.assertEqual(layers.copper_count.GetValue(), 6)
+                self.assertEqual(layers.signal_exit.GetStringSelection(), "L3")
+                self.assertEqual(dialog.candidate["recipe"]["parameters"]["clock_deg"], 20.0)
+
+                dialog.show_step(3)
+                malformed = '{"copper_layer_count":'
+                editor.SetValue(malformed)
+                dialog.show_step(2)
+                self.assertEqual(editor.GetValue(), malformed)
+                self.assertFalse(layers.copper_count.IsEnabled())
+                self.assertFalse(dialog.save_button.IsEnabled())
+                self.assertEqual(dialog.checklist.lines[0].label, "Review recipe JSON")
+                dialog.go_to_finding(0, dialog.checklist.lines[0])
+                self.assertEqual(dialog.current_step, 3)
+                self.assertIs(dialog.spotlight.target, editor)
             finally:
                 dialog.Destroy()
                 app.Yield()

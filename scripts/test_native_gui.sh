@@ -82,6 +82,7 @@ for appdir in "$@"; do
             tests.test_connector_interposer_ui.NativeDialogTests \
             tests.test_gppo_rf_transition.RFNativeTests.test_native_recipe_editor_preview_and_validation \
             tests.test_gppo_rf_transition.RFNativeTests.test_native_connector_selection_pinout_and_findings \
+            tests.test_gppo_rf_transition.RFNativeTests.test_native_layers_hold_exit_and_round_trip_recipe \
             tests.test_gppo_rf_transition.RFNativeTests.test_native_library_selection_folder_and_publication
     done
 done

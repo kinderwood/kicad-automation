@@ -19,7 +19,8 @@ from .kicad_ui.appearance import ui_palette
 from .kicad_ui.shell import SteppedDialog, Toolbar, UnitButton
 from .kicad_ui.status import DONE, MISSING, OPTIONAL, Line
 from .kicad_ui.tables import FilteredTable
-from .model import (RFError, RFExistsError, artifact_path, canonical, capability_report, copper_layers,
+from .layers import LayersPage
+from .model import (RFError, RFExistsError, artifact_path, canonical, capability_report,
                     default_recipe, list_library, load_artifact, make_artifact, recipe_warnings,
                     save_artifact)
 
@@ -28,7 +29,7 @@ TITLE = "GPPO RF Transition Designer"
 STEPS = ("Transitions Library", "Connector", "Layers", "Transition")
 DESCRIPTIONS = ("Open a transition or create one in this library.",
                 "Select the specified connector footprint.",
-                "Set the mount side, copper layer count and physical signal exit.",
+                "Set the mount side, copper layer count and signal exit.",
                 "Edit the transition recipe and preview its geometry.")
 COLUMNS = (
     ("name", "Name", "Search name"),
@@ -120,6 +121,7 @@ class RFDesignerDialog(SteppedDialog):
         self.saved_artifact = None
         self.saved_draft = None
         self.source_defaults_applied = False
+        self.checked_geometry = None
         self.candidate = None
         self.validation_error = None
         self.catalog = {}
@@ -131,16 +133,19 @@ class RFDesignerDialog(SteppedDialog):
         toolbar = self.build_toolbar()
         self.build_shell(toolbar, STEPS, (), DESCRIPTIONS[0], self.select_step, self.go_to_finding,
                          messages=self.messages, identity=self.build_identity,
-                         guidance_sizes=list(zip(DESCRIPTIONS, (1, 2, 1, 1))))
+                         guidance_sizes=list(zip(DESCRIPTIONS, (1, 2, 2, 1))))
         self.build_library(self.pages[0])
         connector_page = self.pages[1]
         connector_page.SetScrollRate(0, 0)
         self.connector = ConnectorPage(connector_page, self.TAB_INSET, self.connector_changed, self.log)
         self.connector.notebook.Bind(wx.EVT_NOTEBOOK_PAGE_CHANGED, self.connector_tab_changed)
         connector_page.GetSizer().Add(self.connector, 1, wx.EXPAND)
+        layers_page = self.pages[2]
+        self.layers = LayersPage(layers_page, self.change_layer_settings, self.connector.set_side)
+        layers_page.GetSizer().Add(self.layers, 0, wx.EXPAND | wx.ALL, self.TAB_INSET)
+        layers_page.FitInside()
         self.Layout()
         editor_page = self.pages[-1]
-        self.build_mount_side(editor_page)
         self.recipe_editor = RFRecipeEditor(editor_page, self.refresh_draft, self.validate_preview)
         editor_page.GetSizer().Add(self.recipe_editor, 1, wx.EXPAND)
         editor_page.FitInside()
@@ -366,39 +371,30 @@ class RFDesignerDialog(SteppedDialog):
         if self.connector.geometry_error:
             editor.show_error(self.connector.geometry_error)
 
-    def build_mount_side(self, page):
-        self.mount_side_row = wx.Panel(page)
-        row = wx.BoxSizer(wx.HORIZONTAL)
-        row.Add(wx.StaticText(self.mount_side_row, label="Mount side:"), 0,
-                wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 10)
-        self.mount_side = wx.Choice(self.mount_side_row, choices=["Front", "Back"])
-        self.mount_side.SetName("Mount side")
-        self.mount_side.SetMinSize(self.FromDIP((110, -1)))
-        self.mount_side.SetSelection(0)
-        self.mount_side.Bind(wx.EVT_CHOICE, self.change_mount_side)
-        row.Add(self.mount_side, 0, wx.ALIGN_CENTER_VERTICAL)
-        self.mount_side_row.SetSizer(row)
-        page.GetSizer().Add(self.mount_side_row, 0, wx.LEFT | wx.TOP, 10)
-        self.mount_side_row.Hide()
-
-    def change_mount_side(self, event):
-        self.connector.set_side("back" if self.mount_side.GetSelection() == 1 else "front")
+    def change_layer_settings(self, count, exit_layer):
+        editor = self.recipe_editor
+        try:
+            params = json.loads(editor.editor.GetValue())
+        except ValueError:
+            return
+        if isinstance(params, dict):
+            params.update(copper_layer_count=count, signal_layer=exit_layer)
+            editor.editor.ChangeValue(json.dumps(params, indent=2))
+            editor.changed()
 
     def show_step(self, index):
+        if self.current_step == 2:
+            self.layers.commit_count()
         self.spotlight.stop()
         self.current_step = index = max(0, min(index, len(STEPS) - 1))
         self.step_list.SetSelection(index)
-        # The temporary Layers view exposes layer parameters in the recipe editor.
-        self.mount_side_row.Show(index == 2)
-        self.book.SetSelection(index if index < 2 else len(STEPS) - 1)
+        self.book.SetSelection(index)
         if index == 1 and not self.connector_scan_started:
             self.refresh_connectors()
         if index == 1:
             wx.CallAfter(self.connector.fit_notebook)
-        if index >= 2:
+        if index == 3:
             self.recipe_editor.pages.SetSelection(0)
-            self.pages[-1].Layout()
-            self.pages[-1].FitInside()
         self.previous_button.Enable(index > 0)
         self.next_button.Enable(index < len(STEPS) - 1)
         self.refresh_draft()
@@ -417,6 +413,14 @@ class RFDesignerDialog(SteppedDialog):
         elif self.current_step == 1:
             target = self.connector.finding_target(index)
             self.spotlight.show(target)
+        elif self.current_step == 2:
+            if self.layers.can_edit_layers:
+                target = (self.layers.copper_count if index == 0 or self.layers.copper_layer_count is None
+                          else self.layers.signal_exit)
+                self.spotlight.show(target)
+            elif self.active_name:
+                self.show_step(3)
+                self.spotlight.show(self.recipe_editor.editor)
         else:
             self.recipe_editor.pages.SetSelection(0)
             if self.current_step == 3 and self.connector.geometry_error:
@@ -449,6 +453,7 @@ class RFDesignerDialog(SteppedDialog):
             surface.SetBackgroundColour(palette.panel)
         self.wrap_folder()
         self.connector.apply_theme()
+        self.layers.apply_theme()
         self.Refresh()
 
     def system_colours_changed(self, event):
@@ -476,8 +481,7 @@ class RFDesignerDialog(SteppedDialog):
         editor = self.recipe_editor
         editor.Enable(active)
         self.connector.Enable(active)
-        self.mount_side.Enable(active)
-        params = {}
+        params = None
         recipe_valid = False
         source_error = self.connector.error or self.connector.geometry_error
         if active:
@@ -494,16 +498,27 @@ class RFDesignerDialog(SteppedDialog):
             self.validation_error = source_error or self.validation_error
         modified = self.modified
         self.save_button.Enable(self.candidate is not None and modified)
-        try:
-            layers = copper_layers(params["copper_layer_count"])
-            exit_layer = params["signal_layer"]
-            layer_status = DONE if type(exit_layer) is int and exit_layer in layers[1:-1] else MISSING
-        except (ValueError, KeyError, TypeError):
-            layer_status = MISSING
+        params = params if isinstance(params, dict) else None
+        part = self.connector.part
+        self.layers.set_values(params, self.connector.side, part["mount"] if part else None, active=active)
+        layer_lines = self.layers.checklist_lines(active)
+        layers_valid = all(line.status == DONE for line in layer_lines)
+        layer_status = DONE if layers_valid else MISSING
         connector_lines = self.connector.checklist_lines()
         connector_status = MISSING if any(line.status == MISSING for line in connector_lines) else DONE
-        transition_status = (MISSING if self.connector.geometry_error else DONE if recipe_valid
-                             else MISSING if self.connector.part else OPTIONAL)
+        geometry = None if params is None else (
+            part, {key: value for key, value in params.items() if key not in ("copper_layer_count", "signal_layer")},
+        )
+        if recipe_valid:
+            self.checked_geometry = geometry
+        # A pending exit blocks saving while an unchanged geometry check stays complete.
+        geometry_still_checked = not layers_valid and geometry is not None and geometry == self.checked_geometry
+        if self.connector.geometry_error:
+            transition_status = MISSING
+        elif recipe_valid or geometry_still_checked:
+            transition_status = DONE
+        else:
+            transition_status = MISSING if part and (layers_valid or params is None) else OPTIONAL
         states = [DONE if active else MISSING, connector_status, layer_status, transition_status]
         if not active:
             states[1:] = [OPTIONAL] * 3
@@ -512,10 +527,9 @@ class RFDesignerDialog(SteppedDialog):
             connector_lines = (Line(OPTIONAL, "Reading footprint libraries…"), connector_lines[1])
         self.step_list.set_statuses(states)
         transition_label = "Review source geometry" if self.connector.geometry_error else "Recipe checked"
-        labels = ("Transition chosen", "Approved connector", "Layer settings", transition_label)
-        lines = connector_lines if self.current_step == 1 else (
-            Line(states[self.current_step], labels[self.current_step]),)
-        self.checklist.set_lines(lines)
+        checklist = ((Line(states[0], "Transition chosen"),), connector_lines, layer_lines,
+                     (Line(states[3], transition_label),))
+        self.checklist.set_lines(checklist[self.current_step])
         self.describe_step(STEPS[self.current_step], DESCRIPTIONS[self.current_step])
         self.step_list.GetParent().Layout()
         state = ("—" if not self.active_name else "New · unsaved" if self.saved_artifact is None
@@ -541,11 +555,11 @@ class RFDesignerDialog(SteppedDialog):
         self.active_name = name
         self.active_path = path
         self.saved_artifact = artifact
+        self.checked_geometry = None
         recipe = artifact["recipe"] if artifact else default_recipe()
         self.recipe_editor.set_recipe(recipe)
         part = recipe["dependencies"]["base_part"]
         self.connector.set_part(part)
-        self.mount_side.SetSelection(1 if self.connector.side == "back" else 0)
         self.source_defaults_applied = part is not None
         self.recipe_editor.show_capabilities()
         self.saved_draft = self.draft() if artifact else None
@@ -630,6 +644,8 @@ class RFDesignerDialog(SteppedDialog):
             return dialog.ShowModal() == wx.ID_OK
 
     def save_transition(self, event=None):
+        if self.current_step == 2:
+            self.layers.commit_count()
         self.refresh_draft()
         if not self.candidate or not self.modified:
             if self.validation_error:
@@ -661,6 +677,8 @@ class RFDesignerDialog(SteppedDialog):
         return True
 
     def close(self, event):
+        if self.current_step == 2:
+            self.layers.commit_count()
         if not self.can_leave_draft():
             if isinstance(event, wx.CloseEvent):
                 event.Veto()
