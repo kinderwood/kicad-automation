@@ -70,7 +70,8 @@ Status. Give the name the strongest emphasis and the state the next strongest.
    angle by count minus one. For a full ring, divide 360° by count.
    **Signal exit** groups trace width and ground gap under **Transmission
    line geometry**, with **Channel width** equal to trace width plus twice
-   the gap. Display both calculated values as labeled, read-only values.
+   the gap. Use the Workflow read-only cell for both calculated values, with a separate
+   label and the unit beside the value.
    Omit captions summarizing extent, pitch, trace length or via construction. Author the exit along local +X
    (right) and write a zero default clock. The proposed UI has no clock field.
    Workflow applies the gang’s connector rotation to the footprint and
@@ -82,10 +83,20 @@ Status. Give the name the strongest emphasis and the state the next strongest.
    before signal tuning. **Use base** keeps that feature as drawn. A numeric
    entry specifies the finished signal copper diameter on that layer. The ground via pad diameter comes from the
    ground via stack. In the I2 proposal, reserve the full-width upper pane
-   for the tallest ordinary tab, Ground vias. Keep its height across tab
-   changes. Place the fit-to-view plan on the left and cross-section on the
+   for the tallest ordinary tab, Ground vias. Reserve that height from the first display of Signal vias so the previews
+   stay in place across tab changes. Place the fit-to-view plan on the left and cross-section on the
    right below it. Scroll only the layer rows on tall stacks.
-   [I2 at opening size](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=568-44) · [Compact](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=568-672) · [30-layer table](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=568-1928)
+
+   **Full-window comparison at 1280 × 800**
+
+   | Tab | I1 · previews on the right | I2 · previews below |
+   | --- | --- | --- |
+   | Signal vias (default) | [I1](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=571-1902) | [I2](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=568-1311) |
+   | Ground vias | [I1](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=571-2133) | [I2](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=568-44) |
+   | Signal exit | [I1](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=571-2406) | [I2](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=571-2921) |
+   | Layers | [I1](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=571-2656) | [I2](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=571-3175) |
+
+   [Compact I2](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=568-672) · [30-layer table](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=568-1928)
 
    The cross-section shows the actual
    via construction, including a PTH stub or a stacked microvia chain and

@@ -13,6 +13,7 @@ The blue About box is useful on a single sheet when there is guidance to give or
 - Give columns distinct purposes such as picking, editing and viewing. Within each, read top to bottom. Put previews where they inform the work. Show a value once.
 - Keep controls, actions and status areas in place as state changes. Reserve space for error markers. Buttons retain their labels and behavior. Window actions go in the toolbar and task actions beside the task.
 - Make editable cells recognizable before the first click. Use a visible entry affordance, distinct readouts and the system selection highlight. Open a picker with one click, Space or Enter. Dismissing it preserves the previous value. Commit a complete edit once and show clipped values on hover.
+- For a calculated value beside editable fields, use Workflow’s flat, theme-grey read-only cell with regular-weight text. Keep the label outside the cell and the unit with the value. [Workflow read-only cell](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=283-168)
 - Follow KiCad’s native controls, icons and interaction conventions. Use theme-aware colours with consistent meanings in light and dark. Keep each input’s unit beside its value and accept a typed unit suffix. Preserve precision when switching readout units.
 - Use the designer’s terms. State the condition and action briefly. Keep diagnostic records in Messages.
 
