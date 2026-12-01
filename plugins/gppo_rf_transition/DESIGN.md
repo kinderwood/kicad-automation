@@ -70,9 +70,10 @@ Status. Give the name the strongest emphasis and the state the next strongest.
    (right) and write a zero default clock. The proposed UI has no clock field.
    Workflow applies the gang’s connector rotation to the footprint and
    transition together during placement. In the **Layers** tab, show Layer,
-   Base copper, Signal pad diameter and Antipad diameter in that order.
+   Base copper, Tuned copper ⌀ and Antipad ⌀ in that order.
    Base copper is a readout of the footprint or generated copper on that layer
-   before a signal pad override. The ground via pad diameter comes from the
+   before signal tuning. **Use base** keeps that feature as drawn. A numeric
+   entry specifies the finished signal copper diameter on that layer. The ground via pad diameter comes from the
    ground via stack. Show fit-to-view
    plan and cross-section previews here. The cross-section shows the actual
    via construction, including a PTH stub or a stacked microvia chain and
