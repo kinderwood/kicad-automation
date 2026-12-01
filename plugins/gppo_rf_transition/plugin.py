@@ -27,8 +27,8 @@ from .model import (RFError, RFExistsError, artifact_path, canonical, capability
 TITLE = "GPPO RF Transition Designer"
 STEPS = ("Transitions Library", "Connector", "Layers", "Transition")
 DESCRIPTIONS = ("Open a transition or create one in this library.",
-                "Select the specified connector footprint and mounting side.",
-                "Set the copper layer count and physical signal exit in the recipe.",
+                "Select the specified connector footprint.",
+                "Set the mount side, copper layer count and physical signal exit.",
                 "Edit the transition recipe and preview its geometry.")
 COLUMNS = (
     ("name", "Name", "Search name"),
@@ -140,6 +140,7 @@ class RFDesignerDialog(SteppedDialog):
         connector_page.GetSizer().Add(self.connector, 1, wx.EXPAND)
         self.Layout()
         editor_page = self.pages[-1]
+        self.build_mount_side(editor_page)
         self.recipe_editor = RFRecipeEditor(editor_page, self.refresh_draft, self.validate_preview)
         editor_page.GetSizer().Add(self.recipe_editor, 1, wx.EXPAND)
         editor_page.FitInside()
@@ -365,11 +366,30 @@ class RFDesignerDialog(SteppedDialog):
         if self.connector.geometry_error:
             editor.show_error(self.connector.geometry_error)
 
+    def build_mount_side(self, page):
+        self.mount_side_row = wx.Panel(page)
+        row = wx.BoxSizer(wx.HORIZONTAL)
+        row.Add(wx.StaticText(self.mount_side_row, label="Mount side:"), 0,
+                wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 10)
+        self.mount_side = wx.Choice(self.mount_side_row, choices=["Front", "Back"])
+        self.mount_side.SetName("Mount side")
+        self.mount_side.SetMinSize(self.FromDIP((110, -1)))
+        self.mount_side.SetSelection(0)
+        self.mount_side.Bind(wx.EVT_CHOICE, self.change_mount_side)
+        row.Add(self.mount_side, 0, wx.ALIGN_CENTER_VERTICAL)
+        self.mount_side_row.SetSizer(row)
+        page.GetSizer().Add(self.mount_side_row, 0, wx.LEFT | wx.TOP, 10)
+        self.mount_side_row.Hide()
+
+    def change_mount_side(self, event):
+        self.connector.set_side("back" if self.mount_side.GetSelection() == 1 else "front")
+
     def show_step(self, index):
         self.spotlight.stop()
         self.current_step = index = max(0, min(index, len(STEPS) - 1))
         self.step_list.SetSelection(index)
-        # Layers and Transition still share the recipe editor.
+        # The temporary Layers view exposes layer parameters in the recipe editor.
+        self.mount_side_row.Show(index == 2)
         self.book.SetSelection(index if index < 2 else len(STEPS) - 1)
         if index == 1 and not self.connector_scan_started:
             self.refresh_connectors()
@@ -377,6 +397,8 @@ class RFDesignerDialog(SteppedDialog):
             wx.CallAfter(self.connector.fit_notebook)
         if index >= 2:
             self.recipe_editor.pages.SetSelection(0)
+            self.pages[-1].Layout()
+            self.pages[-1].FitInside()
         self.previous_button.Enable(index > 0)
         self.next_button.Enable(index < len(STEPS) - 1)
         self.refresh_draft()
@@ -454,6 +476,7 @@ class RFDesignerDialog(SteppedDialog):
         editor = self.recipe_editor
         editor.Enable(active)
         self.connector.Enable(active)
+        self.mount_side.Enable(active)
         params = {}
         recipe_valid = False
         source_error = self.connector.error or self.connector.geometry_error
@@ -522,6 +545,7 @@ class RFDesignerDialog(SteppedDialog):
         self.recipe_editor.set_recipe(recipe)
         part = recipe["dependencies"]["base_part"]
         self.connector.set_part(part)
+        self.mount_side.SetSelection(1 if self.connector.side == "back" else 0)
         self.source_defaults_applied = part is not None
         self.recipe_editor.show_capabilities()
         self.saved_draft = self.draft() if artifact else None

@@ -1104,7 +1104,10 @@ class RFNativeTests(unittest.TestCase):
                        ConnectorPart(invalid, "Other", "geometry", "Through-hole", ("1", "2")),
                        ConnectorPart(standard_smd, "Other", "standard-smd", "SMD", ("1", "2"))]
             provider = lambda: entries
-            dialog = RFDesignerDialog(connector_catalog=provider)
+            library = root / "transitions"
+            config = wx.FileConfig(localFilename=str(root / "config"), style=wx.CONFIG_USE_LOCAL_FILE)
+            config.Write("library_folder", str(library))
+            dialog = RFDesignerDialog(config=config, connector_catalog=provider)
             connector = dialog.connector
             editor = dialog.recipe_editor
 
@@ -1121,15 +1124,9 @@ class RFNativeTests(unittest.TestCase):
                 app.Yield()
                 self.assertEqual(dialog.book.GetSelection(), 1)
                 self.assertEqual(connector.table.results.GetItemCount(), 4)
-                # GTK allocates notebook pages on the next frame clock tick.
-                for _ in range(50):
-                    if connector.viewport.GetScreenRect().Contains(connector.mount_side.GetScreenRect()):
-                        break
-                    wx.MilliSleep(10)
-                    app.Yield()
-                self.assertTrue(connector.viewport.GetScreenRect().Contains(
-                    connector.mount_side.GetScreenRect()))
-                self.assertEqual(connector.mount_side.GetStringSelection(), "Front")
+                self.assertFalse(dialog.mount_side.IsShownOnScreen())
+                self.assertEqual(dialog.mount_side.GetStringSelection(), "Front")
+                self.assertEqual(dialog.checklist.lines[1].status, OPTIONAL)
                 self.assertEqual(connector.pinout_values, ("1", "2"))
 
                 # Each filter narrows the browser, and the native row selection applies.
@@ -1144,6 +1141,7 @@ class RFNativeTests(unittest.TestCase):
                 self.assertEqual(connector.pinout_values, ("1", "2"))
                 self.assertEqual(dialog.checklist.lines[0].status, DONE)
                 self.assertEqual(dialog.checklist.lines[1].label, "Signal pad 1 missing")
+                self.assertEqual(dialog.checklist.lines[1].status, MISSING)
                 self.assertEqual(dialog.step_list.statuses[1], MISSING)
                 self.assertFalse(dialog.save_button.IsEnabled())
 
@@ -1176,23 +1174,50 @@ class RFNativeTests(unittest.TestCase):
                 params = json.loads(editor.editor.GetValue())
                 params["signal_pads"]["overrides"] = [{"layer": 2, "diameter": 0.5}]
                 editor.editor.SetValue(json.dumps(params))
-                choose(connector.mount_side, "Back")
+                dialog.show_step(2)
+                app.Yield()
+                self.assertTrue(dialog.mount_side.IsShownOnScreen())
+                self.assertTrue(editor.editor.IsShownOnScreen())
+                choose(dialog.mount_side, "Back")
                 self.assertEqual(dialog.step_list.statuses[1], DONE)
                 self.assertFalse(dialog.save_button.IsEnabled())
                 self.assertIn("ineligible for this transition", str(dialog.validation_error))
                 self.assertEqual(json.loads(editor.editor.GetValue()), params)
+                dialog.show_step(3)
+                self.assertFalse(dialog.mount_side.IsShownOnScreen())
 
                 # Opening restores the pinned identity through the library nickname and exact bytes.
                 pinned = rf.make_artifact(rf.default_recipe(read_base_part(pth, approved=True)), "saved")
-                dialog.replace_draft("saved", pinned)
+                pinned_path = rf.save_artifact(library, pinned)
+                front_path = rf.save_artifact(library, rf.make_artifact(pinned["recipe"], "front"))
+                dialog.replace_draft("saved", pinned, pinned_path)
+                dialog.show_step(1)
                 self.assertEqual(connector.base_path, pth)
                 self.assertEqual(connector.pinout_values, ("1", "2"))
-                self.assertEqual(dialog.checklist.lines[1].status, OPTIONAL)
+                self.assertEqual(dialog.checklist.lines[1].status, DONE)
                 self.assertEqual(dialog.checklist.lines[1].count, "default")
                 name_filter.SetValue("")
                 choose(connector.table.filters["library"], "All libraries")
                 choose(connector.table.filters["pin_type"], "All pin types")
                 self.assertEqual(connector.table.selected_key, pinned["compatibility"]["part_id"])
+
+                # Only Layers shows Mount side, and Save/Open restores the selected mount face.
+                dialog.show_step(2)
+                self.assertEqual(dialog.mount_side.GetStringSelection(), "Front")
+                choose(dialog.mount_side, "Back")
+                self.assertEqual(dialog.candidate["compatibility"]["side"], "back")
+                with patch.object(dialog, "confirm_replace", return_value=True):
+                    self.assertTrue(dialog.save_transition())
+                saved_back = rf.load_artifact(pinned_path, reopen=True)
+                self.assertEqual(saved_back["compatibility"]["side"], "back")
+                self.assertEqual(saved_back["payload"]["layer_roles"]["mount"], 4)
+                dialog.open_transition(front_path)
+                self.assertEqual(dialog.mount_side.GetStringSelection(), "Front")
+                dialog.open_transition(pinned_path)
+                self.assertEqual(dialog.mount_side.GetStringSelection(), "Back")
+                self.assertEqual(connector.side, "back")
+                dialog.open_transition(front_path)
+                dialog.show_step(1)
 
                 # Geometry errors belong to Transition while the connector and pinout stay chosen.
                 connector.select_source("Other:geometry")

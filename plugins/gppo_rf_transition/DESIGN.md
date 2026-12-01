@@ -41,15 +41,17 @@ Status. Give the name the strongest emphasis and the state the next strongest.
    name. **Duplicate** copies the selected saved file to
    a new name immediately, adds its row and opens the copy after the write
    succeeds. Keep the current edits safe when switching files.
-2. **Connector.** Locate the specified footprint. Place the Front/Back mount
-   selector directly below the footprint table.
+2. **Connector.** Locate the specified footprint.
    Search by footprint name and filter by library and signal pin type, with
    each control beneath its column heading. **Pinout** holds the
-   signal and ground mapping, defaulting to pads 1 and 2. Keep a failed
-   mapping and flag it in the checklist. Navigate when the user clicks the
-   finding. Footprint sizing is the responsibility of the footprint author.
+   signal and ground mapping, defaulting to pads 1 and 2. Use a green check for
+   a validated mapping, a red X for a failed mapping and a grey dash when
+   the connector is unchosen. Keep failed mappings visible and navigate when
+   the user clicks the finding. Footprint sizing is the responsibility of the footprint author.
    Check the entered transition against its source geometry on Transition.
-3. **Layers.** Use an integer spinbox for PCB copper layers, stepping by one within
+3. **Layers.** Place the Front/Back mount selector here. Default to Front for a
+   new transition and restore the saved side when reopening one.
+   Use an integer spinbox for PCB copper layers, stepping by one within
    the contract range. List only valid physical exits in the Signal exit layer
    dropdown. Preserve a still-valid exit after a count change. If it falls
    outside the new board, show a required choice and flag Layers until the
@@ -99,9 +101,9 @@ Connector lists footprints in enabled local KiCad libraries. Project library
 nicknames take precedence over global ones. Filtering preserves the assigned
 source. Pad choices include the current assignment even when it is missing
 from the selected footprint. Source geometry that the recipe cannot capture
-is reported on Transition. Layers and Transition still use the parameter
-JSON and layer-filtered preview. Opening a transition verifies
-its saved payload. Saving a recipe with a directly selected footprint
+is reported on Transition. Layers presents Mount side above the parameter
+JSON and layer-filtered preview. Transition shares that editor. Opening a
+transition verifies its saved payload. Saving a recipe with a directly selected footprint
 rechecks the source hash.
 
 ### Starting recipe

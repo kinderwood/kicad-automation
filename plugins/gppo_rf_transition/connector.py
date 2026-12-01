@@ -82,13 +82,6 @@ class ConnectorPage(wx.Panel):
                                    width_limits={"library": 160, "pin_type": 140},
                                    retain_selection=True)
         settings.Add(self.table)
-        row = wx.BoxSizer(wx.HORIZONTAL)
-        self.mount_side = wx.Choice(self.viewport, choices=["Front", "Back"])
-        self.mount_side.SetMinSize(self.FromDIP((110, -1)))
-        self.mount_side.SetName("Mount side")
-        self.mount_side.Bind(wx.EVT_CHOICE, self.inspect_source)
-        self.add_input(row, self.viewport, "Mount side:", self.mount_side)
-        settings.Add(row, 0, wx.TOP, self.FromDIP(10))
         self.catalog_status = wx.StaticText(self.viewport)
         settings.Add(self.catalog_status, 0, wx.TOP, self.FromDIP(8))
         self.catalog_status.Hide()
@@ -181,7 +174,7 @@ class ConnectorPage(wx.Panel):
         self.pinned_source_hash = None
         self.error = None
         self.geometry_error = None
-        self.mount_side.SetSelection(1 if part and part["side"] == "back" else 0)
+        self.side = part["side"] if part else "front"
         self.table.select_key(self.source_id)
         self.link_pinned_source()
         self.set_pad_choices(part["signal_pad"] if part else "1",
@@ -204,10 +197,6 @@ class ConnectorPage(wx.Panel):
     def pinout_values(self):
         return self.signal_pad.GetStringSelection(), self.ground_pad.GetStringSelection()
 
-    @property
-    def side(self):
-        return "back" if self.mount_side.GetSelection() == 1 else "front"
-
     def set_pad_choices(self, signal, ground):
         entry = self.entries.get(self.source_id)
         pads = entry.pads if entry else ((signal, ground) if self.part else ())
@@ -216,7 +205,11 @@ class ConnectorPage(wx.Panel):
             control.Set(list(dict.fromkeys((*pads, value))))
             control.SetStringSelection(value)
             control.Enable(bool(self.source_id))
-        self.mount_side.Enable(bool(self.source_id))
+
+    def set_side(self, side):
+        if side != self.side:
+            self.side = side
+            self.inspect_source()
 
     def select_source(self, key, *, recheck=False):
         if key not in self.entries or (key == self.source_id and not recheck):
@@ -276,10 +269,10 @@ class ConnectorPage(wx.Panel):
             label = (f"{role.capitalize()} pad {value} missing" if entry and value not in entry.pads
                      else f"Review {role} pad")
             return connector, Line(MISSING, label)
-        if not chosen:
+        if not chosen or self.error:
             return connector, Line(OPTIONAL, "Pinout")
         if self.pinout_values == ("1", "2"):
-            return connector, Line(OPTIONAL, "Pinout", "default")
+            return connector, Line(DONE, "Pinout", "default")
         return connector, Line(DONE, "Pinout")
 
     def finding_target(self, index):
