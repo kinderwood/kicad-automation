@@ -64,11 +64,16 @@ Status. Give the name the strongest emphasis and the state the next strongest.
 4. **Transition.** Open on **Signal vias**. Show the signal microvia hole and
    pad for an SMD pin. For PTH, disable both fields and indicate that the
    plated through-hole carries the signal. **Ground vias** holds the ground
-   via stack and ring pattern. **Signal exit** groups trace width and ground
+   via settings. Label the stacked/staggered choice **Pattern** and the
+   radius, count and angle section **Radial Pattern**. **Signal exit** groups trace width and ground
    gap under **Transmission line geometry**. Author the exit along local +X
    (right) and write a zero default clock. The proposed UI has no clock field.
    Workflow applies the gang’s connector rotation to the footprint and
-   transition together during placement. Show fit-to-view
+   transition together during placement. In the **Layers** tab, show Layer,
+   Base copper, Signal pad diameter and Antipad diameter in that order.
+   Base copper is a readout of the footprint or generated copper on that layer
+   before a signal pad override. The ground via pad diameter comes from the
+   ground via stack. Show fit-to-view
    plan and cross-section previews here. The cross-section shows the actual
    via construction, including a PTH stub or a stacked microvia chain and
    its opposing ground disc as applicable. The plan view displays one opaque
