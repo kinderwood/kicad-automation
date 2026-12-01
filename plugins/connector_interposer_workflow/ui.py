@@ -2430,7 +2430,7 @@ class WorkflowDialog(SteppedDialog):
         dc.Add(self.dc_assignment_status, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 8)
         self.dc_assignment_status.Hide()
         self.assignment_notebook.AddPage(dc_box, 'DC connectors')
-        panel.GetSizer().Add(self.assignment_notebook, 1, wx.EXPAND | wx.ALL, 8)
+        panel.GetSizer().Add(self.assignment_notebook, 1, wx.EXPAND | wx.ALL, self.TAB_INSET)
         self.dc_assignment_controls = {}
         self.dc_assignment_all_controls = {}
 
@@ -3176,7 +3176,7 @@ class WorkflowDialog(SteppedDialog):
         placement.Add(self.mirror, 0, wx.ALIGN_CENTER_VERTICAL)
         placement.AddGrowableCol(1, 1)
         self.gang_notebook.AddPage(placement_page, 'Numbering')
-        editor.Add(self.gang_notebook, 1, wx.EXPAND | wx.ALL, 8)
+        editor.Add(self.gang_notebook, 1, wx.EXPAND | wx.ALL, self.TAB_INSET)
         self.gang_definition_status = self.status_label(editor_box, 'Select a gang', fit=False)
         # Never shown: the step has no message area. The text is kept for the
         # message log and the tooltip of whatever entry is marked wrong.
@@ -3938,7 +3938,7 @@ class WorkflowDialog(SteppedDialog):
         layer_row.Add(self.drawing_status, 0, wx.ALIGN_CENTER_VERTICAL)
         sizer.Add(layer_row, 0, wx.ALL, 8)
         self.placement_notebook = wx.Notebook(panel)
-        sizer.Add(self.placement_notebook, 1, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 8)
+        sizer.Add(self.placement_notebook, 1, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, self.TAB_INSET)
         self.placement_buttons, self.proposal_text, self._proposals = {}, {}, {}
         self._proposal_uuids = frozenset()
         self.current_hole = None
@@ -5085,7 +5085,7 @@ class WorkflowDialog(SteppedDialog):
     def build_results(self, panel):
         from . import review
         self.results_notebook = wx.Notebook(panel)
-        panel.GetSizer().Add(self.results_notebook, 1, wx.EXPAND | wx.ALL, 8)
+        panel.GetSizer().Add(self.results_notebook, 1, wx.EXPAND | wx.ALL, self.TAB_INSET)
 
         page = wx.Panel(self.results_notebook)
         page.SetSizer(wx.BoxSizer(wx.VERTICAL))

@@ -6,6 +6,9 @@ the blue checklist, the focus outline, and window sizing against the current
 display. Operating-system colours, font measurements and KiCad artwork come
 from the running installation.
 
+Use native notebook tabs for settings within a step. Apply the shared
+`TAB_INSET` around the notebook where it meets the page edges.
+
 ## Guidance box height
 
 RF Designer supplies each step’s description and checklist row count to

@@ -422,6 +422,7 @@ class Toolbar(wx.Panel):
 
 
 class SteppedDialog(wx.Dialog):
+    TAB_INSET = 8
     DEFAULT_SIZE = (1280, 800)
 
     def build_shell(self, toolbar, steps, groups, first_description, on_step,

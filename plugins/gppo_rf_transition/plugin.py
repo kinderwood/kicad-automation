@@ -222,7 +222,7 @@ class RFDesignerDialog(SteppedDialog):
         self.table_viewport.SetMinSize((1, 1))
         table_layout = wx.BoxSizer(wx.VERTICAL)
         self.table = FilteredTable(self.table_viewport, COLUMNS, self.select_transition,
-                                   self.open_transition)
+                                   self.open_transition, width_limits={"connector": 236})
         table_layout.Add(self.table)
         self.table_viewport.SetSizer(table_layout)
         layout.Add(self.table_viewport, 1, wx.EXPAND | wx.BOTTOM, 8)
@@ -241,7 +241,7 @@ class RFDesignerDialog(SteppedDialog):
         folder_layout.Add(folder_row, 0, wx.EXPAND | wx.ALL, 8)
         self.folder_page.SetSizer(folder_layout)
         self.folder_page.Bind(wx.EVT_SIZE, self.wrap_folder)
-        page.GetSizer().Add(self.library_notebook, 1, wx.EXPAND)
+        page.GetSizer().Add(self.library_notebook, 1, wx.EXPAND | wx.ALL, self.TAB_INSET)
         self.library_surfaces = (page, transitions, group, self.table_viewport, self.folder_page)
         self.wrap_folder()
 

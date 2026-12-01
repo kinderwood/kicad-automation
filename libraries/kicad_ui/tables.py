@@ -175,8 +175,9 @@ class FilteredTable(wx.Panel):
     a sequence supplies choices (the first means all), and None leaves a gap.
     The enclosing step scrolls the whole table horizontally as a unit.
     """
-    def __init__(self, parent, columns, on_selection, on_open):
+    def __init__(self, parent, columns, on_selection, on_open, *, width_limits=None):
         super().__init__(parent, style=wx.BORDER_SIMPLE)
+        self.width_limits = width_limits or {}
         self.columns = list(columns)
         self.on_selection = on_selection
         self.on_open = on_open
@@ -288,7 +289,7 @@ class FilteredTable(wx.Panel):
                     minimum = max(minimum, dc.GetTextExtent(spec).width + self.FromDIP(68))
                 else:
                     minimum = max(minimum, control.GetBestSize().width + self.FromDIP(8))
-            limit = self.FromDIP(256 if isinstance(spec, str) else 160)
+            limit = self.FromDIP(self.width_limits.get(key, 256 if isinstance(spec, str) else 160))
             measured = max((dc.GetTextExtent(v).width for v in values), default=0)
             width = max(minimum, min(limit, measured + self.FromDIP(16)))
             self._widths.append(width)
