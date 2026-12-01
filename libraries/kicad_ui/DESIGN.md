@@ -28,3 +28,12 @@ horizontally. The result list scrolls vertically beneath the filters. Filtering
 refits the list and updates the viewport's scroll range while keeping column
 widths stable. The current open item uses full-row bold text. Selection uses
 the native highlight and can identify a different row.
+
+## Initial extraction acceptance
+
+The shared shell’s first acceptance criterion was pixel-identical Workflow
+screens before and after extraction, with matching data, window size, theme
+and focus. Coverage included all steps and tabs, dialogs, Messages, the units
+palette and a highlighted finding. This comparison was specific to extraction.
+Subsequent changes use the family’s native visual review procedure and the
+regular behavior and packaging tests.
