@@ -21,7 +21,8 @@ Open or Duplicate. [Approved frame](https://www.figma.com/design/0AlFgdUMXXgdWwc
 | Replace on save | [View](light/replace.png) | [View](dark/replace.png) |
 | Connector to Interposer shell reference | [View](light/workflow.png) | [View](dark/workflow.png) |
 
-The shared Workflow checklist fills the available height. The Figma checklist
-ends below its last item. Native rows use the system’s single-line height,
-so the table is shorter than the drawing. The library sorts by transition
-name. [RF visual Spec](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=398-382)
+RF reserves one height for the tallest step’s guidance. Compare the previous and
+current rails at [1280 × 800](checklist-1280.png) and [980 × 640](checklist-980.png).
+Workflow still fills the available rail height. Native rows use the system’s
+single-line height. The library sorts by transition name.
+[RF visual Spec](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=398-382)

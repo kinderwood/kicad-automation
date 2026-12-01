@@ -6,6 +6,14 @@ the blue checklist, the focus outline, and window sizing against the current
 display. Operating-system colours, font measurements and KiCad artwork come
 from the running installation.
 
+## Guidance box height
+
+The RF preview supplies each step’s description and checklist row count to
+`build_shell(guidance_sizes=...)`. The shell measures complete steps at the
+current rail width and font size, reserves the tallest height below the step
+list and leaves spare space beneath it. Changing steps keeps the box still.
+Workflow currently fills the available rail height.
+
 ## Tables and filters
 
 Use the common cells, column measurement and search control wherever the

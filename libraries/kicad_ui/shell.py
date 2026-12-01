@@ -425,7 +425,8 @@ class SteppedDialog(wx.Dialog):
     DEFAULT_SIZE = (1280, 800)
 
     def build_shell(self, toolbar, steps, groups, first_description, on_step,
-                    on_finding, *, messages=None, messages_height=170, identity=None):
+                    on_finding, *, messages=None, messages_height=170, identity=None,
+                    guidance_sizes=()):
         """Create the navigation and empty scrollable pages in step order."""
         outer = wx.BoxSizer(wx.VERTICAL)
         outer.Add(toolbar, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, 8)
@@ -458,7 +459,9 @@ class SteppedDialog(wx.Dialog):
         self.about_box.SetSizer(about_sizer)
         self.about_box.SetMinSize((step_width, -1))
         self.about_box.SetMaxSize((step_width, -1))
-        navigation_sizer.Add(self.about_box, 1, wx.EXPAND | wx.TOP, 10)
+        self._guidance_sizes = tuple(guidance_sizes)
+        navigation_sizer.Add(self.about_box, 0 if self._guidance_sizes else 1,
+                             wx.EXPAND | wx.TOP, 10)
         navigation.SetSizer(navigation_sizer)
         body.Add(navigation, 0, wx.EXPAND | wx.ALL, 10)
 
@@ -492,6 +495,39 @@ class SteppedDialog(wx.Dialog):
         self.SetMinSize((min(980, width), min(640, height)))
         self.SetSize((width, height))
         self.CentreOnScreen()
+        if self._guidance_sizes:
+            self._base_min = self.GetMinSize()
+            self.about_box.Bind(wx.EVT_SIZE, self._guidance_metrics_changed)
+            self.Bind(wx.EVT_DPI_CHANGED, self._guidance_metrics_changed)
+            self.Bind(wx.EVT_SYS_COLOUR_CHANGED, self._guidance_metrics_changed)
+
+    def measure_guidance(self, description, line_count, width):
+        """Wrap the description as displayed and measure the complete bordered box."""
+        from wx.lib.wordwrap import wordwrap
+        dc = wx.ClientDC(self.about_text)
+        dc.SetFont(self.about_text.GetFont())
+        text = '\n'.join(line.rstrip() for line in wordwrap(description, width, dc).split('\n'))
+        text_height = dc.GetMultiLineTextExtent(text)[1] + 4
+        # The three sizer items carry top, top, and all-side padding.
+        title, body, checks = self.about_box.GetSizer().GetChildren()
+        padding = title.GetBorder() + body.GetBorder() + 2 * checks.GetBorder()
+        height = (self.about_title.GetBestSize().height + text_height + padding +
+                  self.checklist.row_height() * max(1, line_count))
+        return text, text_height, self.about_box.ClientToWindowSize((0, height)).height
+
+    def _guidance_metrics_changed(self, event):
+        event.Skip()
+        if isinstance(event, wx.SizeEvent):
+            width = event.GetSize().width
+            if getattr(self, '_last_rail_width', None) == width:
+                return
+            self._last_rail_width = width
+        if hasattr(self, '_current_guidance'):
+            wx.CallAfter(self.refresh_guidance_layout)
+
+    def refresh_guidance_layout(self):
+        if self and not self.IsBeingDeleted():
+            self.describe_step(*self._current_guidance)
 
     def theme_navigation(self, palette):
         self.step_list.apply_theme()
@@ -505,14 +541,30 @@ class SteppedDialog(wx.Dialog):
         if self.about_title.GetLabel() != current:
             self.about_title.SetLabel(current)
         width = max(120, self.about_box.GetClientSize().width - 22)
-        if getattr(self, '_about_wrapped', None) != (current, width):
-            self._about_wrapped = (current, width)
-            # Wrap here: GTK's own wrapping reports a stale best height.
-            from wx.lib.wordwrap import wordwrap
-            dc = wx.ClientDC(self.about_text)
-            dc.SetFont(self.about_text.GetFont())
-            text = '\n'.join(line.rstrip() for line in
-                             wordwrap(description, width, dc).split('\n'))
+        self._current_guidance = (current, description)
+        metrics = (width, self.about_title.GetBestSize().height, self.about_text.GetFont().GetNativeFontInfoDesc(),
+                   self.GetDPI().height, self.checklist.row_height())
+        if self._guidance_sizes and getattr(self, '_guidance_metrics', None) != metrics:
+            self._guidance_metrics = metrics
+            box_height = max(self.measure_guidance(desc, rows, width)[2]
+                             for desc, rows in self._guidance_sizes)
+            self.about_box.SetMinSize((self.about_box.GetMinSize().width, box_height))
+            self.about_box.GetParent().Layout()
+        if getattr(self, '_about_wrapped', None) != (current, description, metrics):
+            self._about_wrapped = (current, description, metrics)
+            text, height, _ = self.measure_guidance(description, len(self.checklist.lines), width)
             self.about_text.SetLabel(text)
-            self.about_text.SetMinSize((-1, dc.GetMultiLineTextExtent(text)[1] + 4))
+            self.about_text.SetMinSize((-1, height))
         self.about_box.Layout()
+        if self._guidance_sizes:
+            rail = self.about_box.GetParent().GetSizer().CalcMin().height
+            toolbar, body, *accessories = self.GetSizer().GetChildren()
+            needed = toolbar.CalcMin().height + rail + 2 * body.GetSizer().GetItem(0).GetBorder()
+            for item in accessories:
+                if item.IsShown():
+                    needed += item.CalcMin().height
+            minimum = max(self._base_min.height, self.ClientToWindowSize((0, needed)).height)
+            if self.GetMinSize().height != minimum:
+                self.SetMinSize((self._base_min.width, minimum))
+                if self.GetSize().height < minimum:
+                    self.SetSize((self.GetSize().width, minimum))

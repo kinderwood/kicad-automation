@@ -123,7 +123,8 @@ class RFDesignerDialog(SteppedDialog):
         self.messages = wx.TextCtrl(self, style=wx.TE_MULTILINE | wx.TE_READONLY)
         toolbar = self.build_toolbar()
         self.build_shell(toolbar, STEPS, (), DESCRIPTIONS[0], self.select_step, self.go_to_finding,
-                         messages=self.messages, identity=self.build_identity)
+                         messages=self.messages, identity=self.build_identity,
+                         guidance_sizes=[(description, 1) for description in DESCRIPTIONS])
         self.build_library(self.pages[0])
         self.Layout()
         editor_page = self.pages[-1]
@@ -333,6 +334,7 @@ class RFDesignerDialog(SteppedDialog):
 
     def toggle_messages(self, event):
         self.messages.Show(self.messages_button.GetValue())
+        self.refresh_guidance_layout()
         self.Layout()
 
     def log(self, message):
