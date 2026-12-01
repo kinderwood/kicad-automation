@@ -108,14 +108,20 @@ Status. Give the name the strongest emphasis and the state the next strongest.
    adjoining board route. The saved exit length still ends at the handoff.
 
    For a PTH signal pin, start the visible exit trace at the exit-side barrel
-   wall. In Flat, use the darkest copper tone for lands, a middle tone
+   wall. Use the same cross-section geometry and horizontal scale in both modes.
+   Scale the bore from the footprint hole diameter and the lands from their copper
+   diameters. Pin fit and plating thickness are illustrative: in the examples
+   the pin is two-thirds of the bore diameter and each cut wall is 9% of it,
+   drawn outward so the bore and pin clearance stay intact. In Flat, use the darkest copper tone for lands, a middle tone
    for via barrels and the lightest tone for plane metal and traces. Flat
    keeps signal copper in the red family and ground copper in gold, with a
    white bore interior and grey pin. In Realistic, render the copper lands,
    barrels, planes and traces as the same material. Use subtle surface
    shading and highlights to show their shape. Use a warm neutral connector
    insulator. Keep the PTH bore continuous behind the pin through every
-   dielectric and copper layer, with annular lands joining its plated walls. Fill etched copper clearances with
+   dielectric and copper layer, with annular lands joining its plated walls.
+   Show a narrow shaded inner copper surface beside the brighter cut wall and
+   a visible neutral gap between it and the pin. Fill etched copper clearances with
    the board dielectric hue and a subtly flatter gradient than the surrounding laminate. Draw each land at its pad diameter, including
    shared lands between microvias. A through ground via has
    one straight copper-filled barrel from L1 to LN. In Realistic, use the same copper finish
@@ -123,7 +129,10 @@ Status. Give the name the strongest emphasis and the state the next strongest.
    show individual adjacent-layer segments. On an SMD example with a through
    ground ring, show the ground vias continuing past the opposing disc.
 
-   Plan copper follows the displayed layer’s colour. Clearance exposes the
+   Plan copper follows the physical layer on either mount side. L1 is red and
+   LN is blue. From L2, repeat green, orange, teal and rose up to L(N−1).
+   Keep the physical layer number visible when colours repeat.
+   [Layer sequence](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=618-352). Clearance exposes the
    canvas. Flat cross-section colours identify materials and signal or ground
    roles across layers. Use the bound swatches in Figma when implementing the
    previews. [Plan palette](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=593-420) · [Flat palette](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=593-394) · [Through ground ring with SMD signal](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=593-484)
