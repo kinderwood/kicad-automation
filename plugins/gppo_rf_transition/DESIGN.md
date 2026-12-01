@@ -11,7 +11,7 @@ for connector geometry. [RF transition contract](../../docs/rf-transition-contra
 
 The first three steps and their supporting views are the visual specification
 for development and review. Step 4 remains in design.
-[RF visual Spec](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=528-2) · [Transition geometry proposal](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=400-676)
+[RF visual Spec](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=528-2) · [Transition geometry proposal](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=571-1902)
 
 Use the [shared shell](../../libraries/kicad_ui/README.md), its
 [table and shell design notes](../../libraries/kicad_ui/DESIGN.md) and the
@@ -106,7 +106,20 @@ Status. Give the name the strongest emphasis and the state the next strongest.
    the right edge of the plan. In the longitudinal cross-section, draw the
    signal continuously to the same edge. This continuation represents the
    adjoining board route. The saved exit length still ends at the handoff.
-   [Realistic view](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=583-2)
+
+   For a PTH signal pin, start the visible exit trace at the exit-side barrel
+   wall. In Flat, show the plated walls and signal copper in red, the bore
+   interior in white and the connector pin in grey. A through ground via has
+   one straight copper-filled barrel from L1 to LN. Stacked ground microvias
+   show individual adjacent-layer segments. On an SMD example with a through
+   ground ring, show the ground vias continuing past the opposing disc.
+
+   Plan copper follows the displayed layer’s colour. Clearance exposes the
+   canvas. Flat cross-section colours identify materials and signal or ground
+   roles across layers. Use the bound swatches in Figma when implementing the
+   previews. [Plan palette](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=593-420) · [Flat palette](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=593-394) · [Through ground ring with SMD signal](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=593-484)
+
+   [Realistic view](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=583-75)
 
 Transitions Library and Connector both use the
 [family sizing rules for browsing tables](../../docs/plugin-ui.md#size-the-stepped-shell-and-browsing-tables).
