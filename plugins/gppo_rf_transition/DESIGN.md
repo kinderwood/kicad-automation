@@ -99,9 +99,14 @@ Each tab has one 1280 × 800 reference screen on the left. The examples to its r
 | Tab | Nominal screen and variations |
 | --- | --- |
 | [Signal vias](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=632-740) | PTH default with disabled microvia fields; enabled SMD inputs and six-layer preview. |
-| [Ground vias](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=632-741) | Stacked and staggered microvias. Through vias with invalid copied dimensions, their field markers and corresponding checklist findings. |
+| [Ground vias](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=632-741) | Stacked and staggered microvias. Through vias with invalid copied dimensions, field markers, checklist findings and the resulting overlap in plan. |
 | [Signal exit](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=632-742) | Transmission line geometry and calculated channel width. Compare Flat and Realistic at the same scale. |
 | [Layers](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=632-743) | Four-layer PTH, six-layer SMD and a 30-layer table with scrolling rows beneath a fixed header. |
+
+Draw the current entries whenever they define geometry, including a rule violation.
+Show overlapping lands or an obstructed exit at the entered dimensions. Keep
+blocking findings active and Save disabled. If a missing or unparseable value
+prevents drawing a feature, omit the dependent geometry and keep the rest visible.
 
 ### Plan view
 
@@ -116,7 +121,8 @@ route. The saved trace and clearance corridor end at the handoff.
 
 Copper colour follows physical layer number on either mount side. L1 is red
 and LN is blue. From L2 through L(N−1), repeat green, orange, teal and rose.
-Always display the physical layer number. Clearances expose the dark canvas.
+On a layer without transition copper, show the solid layer colour and only
+**No transition copper** inside the drawing. Always display the physical layer number. Clearances expose the dark canvas.
 Use the bound Figma swatches for copper, lands, holes and dimension marks.
 [Palette and sequence](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=632-746)
 
