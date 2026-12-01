@@ -115,7 +115,8 @@ Status. Give the name the strongest emphasis and the state the next strongest.
    barrels, planes and traces as the same material. Use subtle surface
    shading and highlights to show their shape. Draw each land at its pad diameter, including
    shared lands between microvias. A through ground via has
-   one straight copper-filled barrel from L1 to LN. Stacked ground microvias
+   one straight copper-filled barrel from L1 to LN. In Realistic, shade across its
+   width so the highlight stays continuous through the stack. Stacked ground microvias
    show individual adjacent-layer segments. On an SMD example with a through
    ground ring, show the ground vias continuing past the opposing disc.
 
