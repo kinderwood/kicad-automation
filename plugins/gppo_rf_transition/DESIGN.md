@@ -61,7 +61,14 @@ Status. Give the name the strongest emphasis and the state the next strongest.
    on its mount face. For every pin type, draw a single schematic via tube
    ending at the selected exit, with a labeled trace leaving it. Group
    intervening layers by count and omit empty groups.
-4. **Transition.** Organize the geometry controls in tabs. Show fit-to-view
+4. **Transition.** Open on **Signal vias**. Show the signal microvia hole and
+   pad for an SMD pin. For PTH, disable both fields and indicate that the
+   plated through-hole carries the signal. **Ground vias** holds the ground
+   via stack and ring pattern. **Signal exit** groups trace width and ground
+   gap under **Transmission line geometry**. Author the exit along local +X
+   (right) and write a zero default clock. The proposed UI has no clock field.
+   Workflow applies the gang’s connector rotation to the footprint and
+   transition together during placement. Show fit-to-view
    plan and cross-section previews here. The cross-section shows the actual
    via construction, including a PTH stub or a stacked microvia chain and
    its opposing ground disc as applicable. The plan view displays one opaque
