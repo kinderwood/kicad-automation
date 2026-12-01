@@ -1672,7 +1672,7 @@ class RFNativeTests(unittest.TestCase):
                     dialog.EndModal(wx.ID_CANCEL)
 
             try:
-                wx.CallAfter(inspect)
+                wx.CallLater(100, inspect)
                 dialog.ShowModal()
                 self.assertEqual(len(measurements), 2)
                 for host, notebook, new_visible, results_visible in measurements:
