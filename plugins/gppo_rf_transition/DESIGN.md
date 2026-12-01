@@ -137,7 +137,7 @@ then **Realistic**. Both show the same longitudinal cut and horizontal scale.
 Draw the PTH stub or adjacent-layer signal microvias, lands at their actual pad
 diameters, and the opposing SMD ground disc out to the outer tangent of the ground
 via lands. A through ground via continues to the opposite face, including past
-the SMD disc. Stacked microvias meet at shared lands. Continue the exit trace to
+the SMD disc. Draw each microvia wider toward physical L1 and narrower toward LN on either mount side, in both finishes. The taper is illustrative. Stacked microvias meet at shared lands. Continue the exit trace to
 the right edge as in the plan. [Construction and finish examples](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=632-745)
 
 For a PTH signal pin, scale the bore from the footprint hole diameter. In the

@@ -209,7 +209,7 @@ def paint_section(graphics, width, height, font, geometry, realistic):
         if layer == exit_layer and has_trace:
             section.rect("signal_trace", center + outside_wall, lo, width, hi)
 
-    _draw_vias(section, vias, center, heights, thickness, scale, back)
+    _draw_vias(section, vias, center, heights, thickness, scale)
     if pth and hole:
         for outward in (-1, 1):
             left, right = sorted((center + outward * bore, center + outward * outside_wall))
@@ -261,7 +261,7 @@ def _connector(section, annulus, center, face, scale, height, thickness, back):
                  center + inner, bottom - (0 if back else recess))
 
 
-def _draw_vias(section, vias, center, heights, thickness, scale, back):
+def _draw_vias(section, vias, center, heights, thickness, scale):
     lands = {}
     for via in vias:
         first, last = via["layers"]
@@ -274,10 +274,8 @@ def _draw_vias(section, vias, center, heights, thickness, scale, back):
                          x + drill / 2, heights[last] + thickness, horizontal=True)
             stops = range(first, last + 1)
         else:
-            entrance, end = 1.44 * drill, drill
-            upper, lower = (end, entrance) if back else (entrance, end)
             section.taper(f"{net}_barrel", x, heights[first] - thickness,
-                          heights[last] + thickness, upper, lower)
+                          heights[last] + thickness, 1.44 * drill, drill)
             stops = first, last
         for layer in stops:
             key = net, layer, x

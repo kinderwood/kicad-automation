@@ -17,6 +17,7 @@ Native RF Transition Designer on KiCad 10.0.8, Linux/GTK. The four tab captures 
 | Ground microvia with a 2 mil annulus, Save enabled | [View](light/warning.png) | [View](dark/warning.png) |
 | Overlapping through vias intrude on the exit, Save disabled | [View](light/invalid.png) | [View](dark/invalid.png) |
 | Through ground vias in Realistic mode | [View](light/through-ring.png) | [View](dark/through-ring.png) |
+| Back-mounted SMD in Flat mode | [View](light/back-smd-flat.png) | [View](dark/back-smd-flat.png) |
 | Back-mounted SMD in Realistic mode | [View](light/back-smd.png) | [View](dark/back-smd.png) |
 | L1 beyond the back-mounted SMD ground disc | [View](light/below-disc.png) | [View](dark/below-disc.png) |
 | 30-layer board at 980 × 640 | [View](light/compact.png) | [View](dark/compact.png) |
