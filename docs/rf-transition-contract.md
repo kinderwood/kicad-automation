@@ -40,7 +40,8 @@ from 3 through 30 inclusive. For N layers the exit is L2 through L(N−1).
 
 ## Transition geometry and checks
 
-The local signal centre is `[0, 0]`, with the exit along +X. Both pin types
+The local signal centre is `[0, 0]`, with the exit along +X. The authoring
+UI writes a zero default clock. Workflow supplies the gang rotation at placement. Both pin types
 require an inner exit layer. The exit direction and signal origin rotate with
 the whole transition on placement. Unsatisfiable geometry blocks validation
 unless the check is identified as a warning. The Designer reports findings

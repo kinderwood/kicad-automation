@@ -9,9 +9,9 @@ for connector geometry. [RF transition contract](../../docs/rf-transition-contra
 
 ## Authoring UI
 
-The first three steps and their supporting views are the visual specification
-for development and review. Step 4 is ready for visual review before promotion to Spec.
-[RF visual Spec](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=528-2) · [Transition spec review](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=571-1902)
+The two RF Spec pages define the four steps and their supporting states.
+The fourth step is the implementation target for this handoff.
+[RF visual Spec](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=528-2) · [Transition geometry Spec](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=571-1902)
 
 Use the [shared shell](../../libraries/kicad_ui/README.md), its
 [table and shell design notes](../../libraries/kicad_ui/DESIGN.md) and the
@@ -81,7 +81,12 @@ Status. Give the name the strongest emphasis and the state the next strongest.
    layer rows within the table while the headings and previews stay visible.
    Base copper is a readout of the footprint or generated copper on that layer
    before signal tuning. **Use base** keeps that feature as drawn. A numeric
-   entry specifies the finished signal copper diameter on that layer. The ground via pad diameter comes from the
+   entry specifies the finished signal copper diameter on that layer. Edit
+   mount and exit values in their recipe fields. For other eligible rows,
+   preserve uniform inner tuning and inherited exit antipads unless the user
+   edits that layer. Store a physical-layer override for the exception. On a
+   PTH opposite face the tuning starts at Use base. Beyond an SMD exit both
+   tuning columns are disabled. The disc is read-only base copper. The ground via pad diameter comes from the
    ground via stack. Enclose the tabbed editor in a native static box labeled
    **Transition definition** on the left. The matching **Transition preview** box on the right encloses
    two titled boxes, **Plan view** above **Cross-section**. Each contains its
@@ -92,7 +97,7 @@ Status. Give the name the strongest emphasis and the state the next strongest.
    Trace width field above it.
 
 
-### Transition visual review
+### Transition implementation frames
 
 Each tab has one 1280 × 800 reference screen on the left. The examples to its right show what changes within that tab.
 
@@ -187,6 +192,42 @@ is reported on Transition. Layers edits the physical layer count, exit and
 mount side in the same recipe that Transition uses for its parameter JSON
 and preview. Opening a transition verifies its saved payload. Saving a recipe with a directly selected footprint
 rechecks the source hash.
+
+### Developer handoff
+
+Replace the fourth step’s JSON editor and manual Validate / Preview action on
+the review branch. Start in `editor.py` and the draft, validation and Save
+handlers in `plugin.py`. Reuse the shared shell, notebook inset, unit-aware
+entries and Workflow readout treatment. Keep one draft across the four tabs
+and the Layers step. The toolbar unit selection controls length readouts and
+drawing dimensions. Pitch stays in degrees. Changing tabs, viewing a layer,
+switching finish or changing display units must preserve the recipe and its
+modified state.
+
+Use `model.py` for geometry and validation. Today `review_recipe` raises on
+the first blocking error, and the editor draws only validated payloads. The
+live preview needs the drawable parts of the current draft and the checklist
+needs independent findings. Share the geometric calculations with validation.
+Only a valid candidate can be saved. For valid inputs, the rendered transition
+must agree with the generated payload up to the handoff. The adjoining route
+and illustrative pin fit are display geometry.
+
+Reconcile the existing source-only PTH annular warning in `_generate` and
+its test expectations with the contract. The nominal 23 mil footprint land
+and 15 mil hole give a 4 mil annulus. Check **added** tuning lands and
+transition vias. The nominal 25 mil tuned exit gives 5 mil and passes.
+The authoring UI writes `clock_deg` as zero; the JSON editor currently accepts
+other values. Preserve the payload’s local +X exit and Workflow’s gang rotation.
+
+For acceptance, compare native captures of all four tabs against the frames
+above at 1280 × 800. Exercise the 980 × 640 minimum, a 30-layer scroll, a
+back-mounted SMD and warnings-only Save. Reopen a recipe with inherited
+diameters and overrides, change one row and verify the other layers keep
+their intended values. For the invalid Through example, verify both the land
+overlap and the exit intrusion, the drawing, disabled Save and recovery on
+edit. Run the repository’s KiCad 10.0.0 and 10.0.8 validation and update the
+README’s authoring instructions with the implemented controls. Deliver native
+screenshots on the review branch before a PCM release.
 
 ### Starting recipe
 

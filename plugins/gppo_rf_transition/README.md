@@ -66,8 +66,10 @@ For example, a ground arc from 310° to 50° with five vias uses 310°, 335°,
 0°, 25° and 50°. Use a sweep of ±360° for a full ring.
 
 The included experimental B012-L13-01 source has a 15 mil (0.381 mm) plated
-hole and a 23 mil (0.5842 mm) signal land. The resulting 4 mil (0.1016 mm)
-annular ring raises the drilled-hole warning. See the
+hole and a 23 mil (0.5842 mm) signal land. The current JSON editor reports its 4 mil (0.1016 mm)
+source annulus as a warning. The contract applies that check to transition
+vias and added tuning copper; correcting the source-only warning is part of
+the [Transition handoff](DESIGN.md#developer-handoff). See the
 [worked example](../../examples/gppo_demo/README.md).
 
 The Designer validates launch geometry against the
