@@ -84,6 +84,7 @@ for appdir in "$@"; do
             tests.test_gppo_rf_transition.RFNativeTests.test_native_transition_table_display_units_and_exact_save \
             tests.test_gppo_rf_transition.RFNativeTests.test_native_connector_selection_pinout_and_findings \
             tests.test_gppo_rf_transition.RFNativeTests.test_native_layers_hold_exit_and_round_trip_recipe \
+            tests.test_gppo_rf_transition.RFNativeTests.test_library_fills_first_page_on_modal_open_and_return \
             tests.test_gppo_rf_transition.RFNativeTests.test_native_library_selection_folder_and_publication
     done
 done

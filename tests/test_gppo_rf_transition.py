@@ -1644,6 +1644,46 @@ class RFNativeTests(unittest.TestCase):
                 dialog.Destroy()
                 app.Yield()
 
+    @unittest.skipUnless(os.name == "nt" or os.environ.get("DISPLAY"), "native wx library requires a display")
+    def test_library_fills_first_page_on_modal_open_and_return(self):
+        import wx
+        from gppo_rf_transition.plugin import RFDesignerDialog
+
+        app = wx.GetApp() or wx.App(False)
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            config = wx.FileConfig(localFilename=str(root / "config"), style=wx.CONFIG_USE_LOCAL_FILE)
+            config.Write("library_folder", str(root / "empty"))
+            dialog = RFDesignerDialog(config=config, connector_catalog=lambda: [])
+            measurements = []
+
+            def inspect():
+                try:
+                    for step in (None, 2, 0):
+                        if step is not None:
+                            dialog.show_step(step)
+                        if dialog.current_step == 0:
+                            notebook = dialog.library_notebook
+                            host = dialog.book.GetCurrentPage()
+                            measurements.append((host.GetClientSize(), notebook.GetSize(),
+                                                 dialog.new_button.IsShownOnScreen(),
+                                                 dialog.table.results.IsShownOnScreen()))
+                finally:
+                    dialog.EndModal(wx.ID_CANCEL)
+
+            try:
+                wx.CallAfter(inspect)
+                dialog.ShowModal()
+                self.assertEqual(len(measurements), 2)
+                for host, notebook, new_visible, results_visible in measurements:
+                    self.assertGreater(host.width, 300)
+                    self.assertGreaterEqual(notebook.width, host.width - 2 * dialog.TAB_INSET)
+                    self.assertGreaterEqual(notebook.height, host.height - 2 * dialog.TAB_INSET)
+                    self.assertTrue(new_visible and results_visible)
+            finally:
+                dialog.Destroy()
+                app.Yield()
+
     @unittest.skipUnless(os.environ.get("DISPLAY"), "native wx library requires a display")
     def test_native_library_selection_folder_and_publication(self):
         import wx

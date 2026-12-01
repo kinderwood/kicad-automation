@@ -437,7 +437,7 @@ class SteppedDialog(wx.Dialog):
 
     def build_shell(self, toolbar, steps, groups, first_description, on_step,
                     on_finding, *, messages=None, messages_height=170, identity=None,
-                    guidance_sizes=()):
+                    guidance_sizes=(), fixed_pages=()):
         """Create the navigation and empty scrollable pages in step order."""
         outer = wx.BoxSizer(wx.VERTICAL)
         outer.Add(toolbar, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, 8)
@@ -482,10 +482,13 @@ class SteppedDialog(wx.Dialog):
         for title in steps:
             host = wx.Panel(self.book)
             host.SetSizer(wx.BoxSizer(wx.VERTICAL))
-            panel = wx.ScrolledWindow(host)
-            panel.SetScrollRate(8, 8)
-            panel.SetSizer(wx.BoxSizer(wx.VERTICAL))
-            host.GetSizer().Add(panel, 1, wx.EXPAND)
+            if title in fixed_pages:
+                panel = host
+            else:
+                panel = wx.ScrolledWindow(host)
+                panel.SetScrollRate(8, 8)
+                panel.SetSizer(wx.BoxSizer(wx.VERTICAL))
+                host.GetSizer().Add(panel, 1, wx.EXPAND)
             self.book.AddPage(host, title)
             self.page_hosts.append(host)
             self.pages.append(panel)

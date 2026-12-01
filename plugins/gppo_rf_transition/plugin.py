@@ -150,7 +150,7 @@ class RFDesignerDialog(SteppedDialog):
         guidance_rows = (1, 2, 2, len(GEOMETRY_CHECKS) + 2)
         self.build_shell(toolbar, STEPS, (), DESCRIPTIONS[0], self.select_step, self.go_to_finding,
                          messages=self.messages, identity=self.build_identity,
-                         guidance_sizes=tuple(zip(DESCRIPTIONS, guidance_rows)))
+                         guidance_sizes=tuple(zip(DESCRIPTIONS, guidance_rows)), fixed_pages=(STEPS[0],))
         self.build_library(self.pages[0])
         connector_page = self.pages[1]
         connector_page.SetScrollRate(0, 0)
@@ -236,7 +236,6 @@ class RFDesignerDialog(SteppedDialog):
             value.SetForegroundColour(palette.text)
 
     def build_library(self, page):
-        page.SetScrollRate(0, 0)
         self.library_notebook = wx.Notebook(page)
         transitions = wx.Panel(self.library_notebook)
         self.library_notebook.AddPage(transitions, "Transitions")
@@ -279,6 +278,7 @@ class RFDesignerDialog(SteppedDialog):
         self.folder_page.Bind(wx.EVT_SIZE, self.wrap_folder)
         page.GetSizer().Add(self.library_notebook, 1, wx.EXPAND | wx.ALL, self.TAB_INSET)
         self.library_surfaces = (page, transitions, group, self.table_viewport, self.folder_page)
+        page.Layout()
         self.wrap_folder()
 
     def wrap_folder(self, event=None):
@@ -400,6 +400,8 @@ class RFDesignerDialog(SteppedDialog):
         self.current_step = index
         self.step_list.SetSelection(index)
         self.book.SetSelection(index)
+        if index == 0:
+            self.pages[0].Layout()
         if index == 1 and not self.connector_scan_started:
             self.refresh_connectors()
         if index == 1:

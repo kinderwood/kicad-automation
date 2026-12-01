@@ -1,0 +1,29 @@
+name: Windows RF Library layout
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'plugins/gppo_rf_transition/**'
+      - 'libraries/kicad_ui/**'
+      - 'tests/test_gppo_rf_transition.py'
+      - '.github/workflows/windows-library.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  library:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install KiCad 10.0.8
+        run: winget install --id KiCad.KiCad --exact --version 10.0.8 --source winget --silent --disable-interactivity --accept-source-agreements --accept-package-agreements
+      - name: Open the Library and return from another step
+        run: |
+          $python = "$env:ProgramFiles\KiCad\10.0\bin\python.exe"
+          & $python -c "import pcbnew, wx; print(pcbnew.Version(), wx.version())"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $python -m unittest -v tests.test_gppo_rf_transition.RFNativeTests.test_library_fills_first_page_on_modal_open_and_return
