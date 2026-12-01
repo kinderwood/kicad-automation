@@ -9,3 +9,4 @@ class Line:
     status: str
     label: str
     count: str = ''
+    detail: str = ''

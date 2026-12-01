@@ -10,7 +10,6 @@ for connector geometry. [RF transition contract](../../docs/rf-transition-contra
 ## Authoring UI
 
 The two RF Spec pages define the four steps and their supporting states.
-The fourth step is the implementation target for this handoff.
 [RF visual Spec](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=528-2) · [Transition geometry Spec](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=571-1902)
 
 Use the [shared shell](../../libraries/kicad_ui/README.md), its
@@ -189,50 +188,35 @@ nicknames take precedence over global ones. Filtering preserves the assigned
 source. Pad choices include the current assignment even when it is missing
 from the selected footprint. Source geometry that the recipe cannot capture
 is reported on Transition. Layers edits the physical layer count, exit and
-mount side in the same recipe that Transition uses for its parameter JSON
-and preview. Opening a transition verifies its saved payload. Saving a recipe with a directly selected footprint
+mount side in the same draft that drives the Transition controls and previews. Opening a transition verifies its saved payload. Saving a recipe with a directly selected footprint
 rechecks the source hash.
 
-### Developer handoff
+### Transition validation and review
 
-Replace the fourth step’s JSON editor and manual Validate / Preview action on
-the review branch. Start in `editor.py` and the draft, validation and Save
-handlers in `plugin.py`. Reuse the shared shell, notebook inset, unit-aware
-entries and Workflow readout treatment. Keep one draft across the four tabs
-and the Layers step. The toolbar unit selection controls length readouts and
-drawing dimensions. Pitch stays in degrees. Changing tabs, viewing a layer,
-switching finish or changing display units must preserve the recipe and its
-modified state.
+The four tabs share one draft. Switching tabs, selecting a preview layer,
+switching finish or changing toolbar units preserves its modified state.
+Show lengths in the selected unit and pitch in degrees. Check transition vias
+and added tuning lands. The nominal 23 mil footprint land with a 15 mil
+hole belongs to the footprint. Its 25 mil tuned exit has a 5 mil annulus.
 
-Use `model.py` for geometry and validation. Today `review_recipe` raises on
-the first blocking error, and the editor draws only validated payloads. The
-live preview needs the drawable parts of the current draft and the checklist
-needs independent findings. Share the geometric calculations with validation.
-Only a valid candidate can be saved. For valid inputs, the rendered transition
-must agree with the generated payload up to the handoff. The adjoining route
-and illustrative pin fit are display geometry.
+Show annular-ring warnings on the **Annular rings** row in the blue box.
+For one warning, show the measurement and threshold. For several, show the
+count and list the individual findings in Messages. Clicking the checklist
+row takes the user to the affected setting. If the row groups findings,
+successive clicks visit each one. Mark Transition with the warning
+indicator and keep Save available when a changed draft has warnings only.
+A blocking finding takes precedence and disables Save.
+[Warning example](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=649-29)
 
-Reconcile the existing source-only PTH annular warning in `_generate` and
-its test expectations with the contract. The nominal 23 mil footprint land
-and 15 mil hole give a 4 mil annulus. Check **added** tuning lands and
-transition vias. The nominal 25 mil tuned exit gives 5 mil and passes.
-The authoring UI writes `clock_deg` as zero; the JSON editor currently accepts
-other values. Preserve the payload’s local +X exit and Workflow’s gang rotation.
-
-For acceptance, compare native captures of all four tabs against the frames
-above at 1280 × 800. Exercise the 980 × 640 minimum, a 30-layer scroll, a
-back-mounted SMD and warnings-only Save. Reopen a recipe with inherited
-diameters and overrides, change one row and verify the other layers keep
-their intended values. For the invalid Through example, verify both the land
-overlap and the exit intrusion, the drawing, disabled Save and recovery on
-edit. Run the repository’s KiCad 10.0.0 and 10.0.8 validation and update the
-README’s authoring instructions with the implemented controls. Deliver native
-screenshots on the review branch before a PCM release.
+Compare the four native tabs with their reference frames at 1280 × 800.
+Also check the 980 × 640 window, 30-layer scrolling, back-mounted SMD,
+warning-only Save and recovery from overlapping ground lands and an obstructed
+exit. Reopening a recipe preserves inherited values and layer exceptions.
 
 ### Starting recipe
 
 The starting values are specified in mils and converted once to the recipe's
-millimetres. The JSON parameter editor uses millimetres. KiCad reports the
+millimetres. KiCad reports the
 source part's geometry in its native units for inspection.
 
 The current generator uses these example dimensions.
@@ -312,7 +296,9 @@ instances and their UUIDs.
 - `model.py` has no KiCad or Workflow imports.
   `default_recipe(part, copper_layer_count=4, signal_layer=3)` constructs the
   starting recipe and `ground_ring_default_radius(part)`
-  returns the via-in-pad radius. `review_recipe(recipe)` returns
+  returns the via-in-pad radius. `review_draft(recipe)` supplies the previews
+  with drawable geometry, all findings and their navigation targets. Its
+  payload is available only when blocking checks pass. `review_recipe(recipe)` returns
   `{"payload": …, "warnings": […]}` or raises `RFError` at the first blocking
   finding. `generate_payload` and `recipe_warnings` expose the corresponding
   fields. Each warning has `code`, `subject` and `message`. Measured warnings

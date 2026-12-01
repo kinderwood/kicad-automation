@@ -85,16 +85,33 @@ def _keys(value, allowed, label):
 def _arc(start, end, count):
     start = number(start, "arc start")
     end = number(end, "arc end")
+    _arc_count(count)
+    sweep, full = _arc_sweep(start, end)
+    return start, sweep, _arc_steps(full, count)
+
+
+def _arc_count(count):
     if isinstance(count, bool) or not isinstance(count, int) or count < 1 or count > 10000:
         raise RFError("via count: integer 1–10000 required")
+
+
+def _arc_sweep(start, end):
     raw = end - start
     if abs(raw) > 360 or raw == 0:
         raise RFError("arc sweep must be nonzero and at most one revolution")
     full = abs(raw) == 360
-    sweep = 360 if full else raw % 360
+    return (360 if full else raw % 360), full
+
+
+def _arc_steps(full, count):
     if not full and count < 2:
         raise RFError("partial arc requires at least two vias to include both endpoints")
-    return start, sweep, count if full else count - 1
+    return count if full else count - 1
+
+
+def _radial_angles(start, sweep, steps, count, offset=0):
+    return [round((start + sweep * (index + offset) / steps) % 360, 12)
+            for index in range(count)]
 
 
 def arc_angles(start, end, count):
@@ -104,8 +121,7 @@ def arc_angles(start, end, count):
     A decreasing endpoint crosses zero, e.g. 310→50 yields 310,335,0,25,50.
     """
     start, sweep, steps = _arc(start, end, count)
-    return [round((start + sweep * index / steps) % 360, 12)
-            for index in range(count)]
+    return _radial_angles(start, sweep, steps, count)
 
 
 def arc_midpoints(start, end, count):
@@ -114,8 +130,13 @@ def arc_midpoints(start, end, count):
     A partial arc of N positions has N−1 midpoints; a full circle keeps N.
     """
     start, sweep, steps = _arc(start, end, count)
-    return [round((start + sweep * (index + 0.5) / steps) % 360, 12)
-            for index in range(steps)]
+    return _radial_angles(start, sweep, steps, steps, 0.5)
+
+
+def arc_pitch(start, end, count):
+    """Angular pitch of the entered ring pattern, in degrees."""
+    _, sweep, steps = _arc(start, end, count)
+    return sweep / steps
 
 
 def _point(value, label="point"):
@@ -126,7 +147,10 @@ def _point(value, label="point"):
 
 def _circle_points(at, radius, tolerance=TOLERANCE_MM):
     # Circumscribe, never undersize an antipad. Corner radial error <= tolerance.
-    count = max(16, math.ceil(math.pi / math.acos(radius / (radius + tolerance))))
+    half_angle = math.acos(radius / (radius + tolerance))
+    if not half_angle:
+        raise RFError("antipad exceeds polygon resolution limit")
+    count = max(16, math.ceil(math.pi / half_angle))
     if count > 10000:
         raise RFError("antipad exceeds polygon resolution limit")
     outer = radius / math.cos(math.pi / count)
@@ -174,26 +198,42 @@ def via_layers(via, layers):
         raise RFError("every transition via must be marked copper plated shut")
     drill = number(via.get("drill"), "via drill", True)
     diameter = number(via.get("diameter"), "via diameter", True)
+    _via_annulus(drill, diameter)
+    return range(first, last + 1)
+
+
+def _via_annulus(drill, diameter):
     if drill >= diameter:
         raise RFError("via diameter must exceed drill")
-    return range(first, last + 1)
 
 
 def validate_ground_corridor(objects, layers, signal_layer, corridor):
     """Check ground copper and drilled barrels present on the signal layer."""
+    intrusion = _ground_corridor_intrusion(objects, signal_layer, corridor,
+                                           lambda via: via_layers(via, layers))
+    if intrusion:
+        raise RFError(_corridor_message(intrusion))
+
+
+def _ground_corridor_intrusion(objects, signal_layer, corridor, via_span):
     for obj in objects:
         if obj.get("net") != "ground":
             continue
         if obj["type"] == "via":
-            if signal_layer not in via_layers(obj, layers):
+            if signal_layer not in via_span(obj):
                 continue
-            radius = max(obj["diameter"], obj["drill"]) / 2
+            radius = max(obj["diameter"] or 0, obj["drill"] or 0) / 2
         elif obj["type"] == "copper" and obj["layer"] == signal_layer:
             radius = obj["diameter"] / 2
         else:
             continue
         if circle_intrudes_corridor(obj["at"], radius, corridor):
-            raise RFError(f"{obj['id']}: ground pad/barrel/copper intrudes on signal-layer exit corridor")
+            return obj
+    return None
+
+
+def _corridor_message(obj):
+    return f"{obj['id']}: ground pad/barrel/copper intrudes on signal-layer exit corridor"
 
 
 def default_recipe(part=None, copper_layer_count=4, signal_layer=3):
@@ -281,25 +321,20 @@ def _annular_warning(subject, land, drill, hole_type):
     if ring >= limit - 1e-9:
         return []
     return [{"code": "annular-ring", "subject": subject,
-             "value_mm": round(ring, 6), "limit_mm": limit,
-             "message": f"{subject}: annular ring {round(ring, 6):g} mm is under the "
+             "value_mm": round(ring, 6), "limit_mm": limit, "measured_mm": ring,
+             "message": f"{subject}: annular ring {ring:.9g} mm is under the "
                         f"{limit} mm ({limit / MIL_MM:g} mil) limit for a "
                         f"{'microvia' if hole_type == 'microvia' else 'mechanically drilled hole'}"}]
 
 
 def review_recipe(recipe):
-    """Validate a recipe and return its payload and non-blocking warnings.
-
-    Blocking findings raise RFError. A valid recipe returns
-    ``{"payload": ..., "warnings": [...]}``; each warning is a dictionary with
-    ``code``, ``subject``, ``message`` and, for measurements, ``value_mm`` and
-    ``limit_mm``. Warnings never change the payload.
-    """
-    try:
-        payload, warnings = _generate(recipe)
-    except (KeyError, TypeError, IndexError) as error:
-        raise RFError(f"incomplete/malformed RF recipe: {error}") from error
-    return {"payload": payload, "warnings": warnings}
+    """Validate a recipe and return its payload and non-blocking warnings."""
+    draft = review_draft(recipe)
+    if draft["findings"]:
+        raise RFError(draft["findings"][0]["message"])
+    warnings = [{key: value for key, value in warning.items()
+                 if key not in ("targets", "hole_type", "measured_mm")} for warning in draft["warnings"]]
+    return {"payload": draft["payload"], "warnings": warnings}
 
 
 def generate_payload(recipe):
@@ -312,246 +347,453 @@ def recipe_warnings(recipe):
     return review_recipe(recipe)["warnings"]
 
 
-def _layer_overrides(values, eligible, label):
-    if not isinstance(values, list):
-        raise RFError(f"{label} overrides require a list of physical layer and diameter entries")
-    diameters = {}
-    for entry in values:
-        _keys(entry, ("layer", "diameter"), f"{label} override")
-        layer = entry["layer"]
-        if not _is_layer(layer, eligible):
-            raise RFError(f"{label} override layer {layer!r} is ineligible for this transition")
-        if layer in diameters:
-            raise RFError(f"{label}: duplicate override for layer {layer}")
-        diameters[layer] = entry["diameter"]
-    return diameters
+def _signal_span(part, layers, mount, exit_layer):
+    if part is None or mount is None:
+        return []
+    if part["mount"] == "PTH":
+        return layers
+    if exit_layer is None:
+        return [mount]
+    return list(range(min(mount, exit_layer), max(mount, exit_layer) + 1))
 
 
-def _signal_diameters(config, layers, mount, exit_layer, opposite):
-    _keys(config, ("mount", "exit", "inner", "overrides"), "signal pads")
-    inner = [layer for layer in layers if layer not in (mount, exit_layer, opposite)]
-    uniform = config["inner"]
-    if uniform is not None:
-        number(uniform, "uniform inner signal pad diameter", True)
-    sizes = {layer: uniform for layer in inner}
-    sizes.update({mount: config["mount"], exit_layer: config["exit"]})
-    eligible = inner if opposite is None else [*inner, opposite]
-    sizes.update(_layer_overrides(config["overrides"], eligible, "signal pad"))
-    return sizes
+def _eligible_overrides(span, mount, exit_layer):
+    return tuple(layer for layer in span if layer not in (mount, exit_layer))
 
 
-def _antipad_diameters(config, layers, mount, exit_layer):
-    _keys(config, ("mount", "exit", "overrides"), "antipads")
-    sizes = dict.fromkeys(layers, config["exit"])
-    sizes[mount] = config["mount"]
-    eligible = [layer for layer in layers if layer not in (mount, exit_layer)]
-    sizes.update(_layer_overrides(config["overrides"], eligible, "antipad"))
-    return sizes
+def override_layers(part, count, exit_layer):
+    """Physical layers eligible for tuning and antipad overrides."""
+    if part is None:
+        return ()
+    try:
+        layers = copper_layers(count)
+    except RFError:
+        return ()
+    if not _is_layer(exit_layer, layers[1:-1]):
+        return ()
+    mount = layers[-1] if part.get("side") == "back" else layers[0]
+    return _eligible_overrides(_signal_span(part, layers, mount, exit_layer), mount, exit_layer)
 
 
-def _generate(recipe):
-    _keys(recipe, ["schema", "generator", "units", "dependencies", "parameters"], "recipe")
-    if recipe.get("schema") != RECIPE_SCHEMA or recipe.get("generator") != {"id": "gppo-rf-transition", "version": VERSION}:
-        raise RFError("recipe requires a different generator/schema; saved payload may still be consumable")
-    if recipe.get("units") != "mm":
-        raise RFError("only millimetre recipes are supported")
-    part = recipe["dependencies"]["base_part"]
-    _validate_part(part)
-    params = recipe["parameters"]
-    _keys(params, default_recipe()["parameters"], "parameters")
-    layers = copper_layers(params["copper_layer_count"])
-    signal_layer = params["signal_layer"]
-    if not _is_layer(signal_layer, layers):
-        raise RFError("exit layer must be a physical copper layer number in the stackup")
-    # Depth order runs from the mount layer towards the far side of the board.
-    order = layers if part["side"] == "front" else layers[::-1]
-    mount_layer = order[0]
-    exit_depth = order.index(signal_layer)
-    if signal_layer in (layers[0], layers[-1]):
-        raise RFError(f"exit layer L{signal_layer} is an outer layer; routing on outer layers "
-                      "is never allowed, so the exit layer must be an inner layer")
-    pth = part["mount"] == "PTH"
-    opposite = order[-1] if pth else None
-    antipad_layers = layers if pth else sorted(order[:exit_depth + 1])
-    annulus = part["ground_annulus"]
-    ring = params["ground_ring"]
-    _keys(ring, ["radius", "start_deg", "end_deg", "count"], "ground ring")
-    radius = number(ring["radius"], "ground radius", True)
-    angles = arc_angles(ring["start_deg"], ring["end_deg"], ring["count"])
-    width = number(params["trace_width"], "trace width", True)
-    gap = number(params["ground_pour_gap"], "ground-pour gap")
-    if gap < 0:
-        raise RFError("ground-pour gap must be nonnegative")
-    clock = number(params["clock_deg"], "clock")
-    land = part["signal_land"]
-    objects = []
-    warnings = []
+def review_draft(recipe):
+    """Review independent checks and return every drawable feature of the draft.
 
-    def pair(depth):
-        """The adjacent layer pair at a depth, in top-to-bottom stack order."""
-        return sorted(order[depth:depth + 2])
+    Findings include a code, message and navigation targets in recipe key order.
+    Geometry uses the same objects as the payload, with incomplete via diameters
+    represented by None. The payload is available only after all checks pass.
+    """
+    draft = _DraftReview()
+    draft.read(recipe)
+    return {"payload": draft.payload if not draft.findings else None,
+            "geometry": draft.geometry, "findings": draft.findings, "warnings": draft.warnings}
 
-    def at(angle):
-        return [round(radius * math.cos(math.radians(angle)), 12),
-                round(radius * math.sin(math.radians(angle)), 12)]
 
-    # Signal conductor. base[layer] is the signal copper that already exists
-    # there; hole[layer] is a bare plated barrel with no land.
-    base = {}
-    hole = {}
-    if pth:
-        if params["signal_via"] is not None:
-            raise RFError("PTH center pin already supplies the signal barrel; signal_via must be null")
-        # Remove unused layers, keep start and end: KiCad draws the land on
-        # both outer layers and where the exit trace connects.
-        for layer in layers:
-            if layer in (layers[0], layers[-1], signal_layer):
-                base[layer] = land
+class _DraftReview:
+    def __init__(self):
+        self.payload = None
+        self.findings = []
+        self.warnings = []
+        self.objects = []
+        self.geometry = {
+            "objects": self.objects, "layers": [], "part": None, "mount_layer": None,
+            "signal_layer": None, "disc_layer": None, "ring_radius": None, "ring_pitch": None,
+            "trace_width": None, "gap": None, "channel_width": None,
+        }
+
+    def finding(self, code, message, *targets):
+        self.findings.append({"code": code, "message": message, "targets": targets})
+
+    def checked(self, code, targets, function, *args):
+        try:
+            return function(*args)
+        except RFError as error:
+            self.finding(code, str(error), *targets)
+        except (KeyError, TypeError, IndexError, OverflowError) as error:
+            self.finding(code, f"incomplete/malformed RF recipe: {error}", *targets)
+        return None
+
+    def fields(self, value, names, label, target=None):
+        targets = (target,) if target else ()
+        self.checked("recipe", targets, _keys, value, names, label)
+        if not isinstance(value, dict):
+            return {}
+        missing = set(names) - value.keys()
+        if missing:
+            self.finding("recipe", f"{label}: missing fields {sorted(missing)}", *targets)
+        return value
+
+    def numeric(self, value, label, target, positive=True, code="dimension"):
+        if self.checked(code, (target,), number, value, label, positive) is not None:
+            return value
+        return None
+
+    def annular(self, subject, land, drill, hole_type, *targets):
+        if land is not None and drill is not None and land > drill:
+            for warning in _annular_warning(subject, land, drill, hole_type):
+                self.warnings.append({**warning, "hole_type": hole_type, "targets": targets})
+
+    def read(self, recipe):
+        self.checked("recipe", (), _keys, recipe,
+                     ("schema", "generator", "units", "dependencies", "parameters"), "recipe")
+        if not isinstance(recipe, dict):
+            return
+        if recipe.get("schema") != RECIPE_SCHEMA or recipe.get("generator") != {
+                "id": "gppo-rf-transition", "version": VERSION}:
+            self.finding("recipe", "recipe requires a different generator/schema; saved payload may still be consumable")
+        if recipe.get("units") != "mm":
+            self.finding("recipe", "only millimetre recipes are supported")
+        deps = recipe.get("dependencies")
+        part = deps.get("base_part") if isinstance(deps, dict) else None
+        connector_findings = len(self.findings)
+        self.checked("connector", ("connector",), _validate_part, part)
+        if len(self.findings) != connector_findings:
+            part = None
+        self.geometry["part"] = part
+        params = self.fields(recipe.get("parameters"), default_recipe()["parameters"], "parameters")
+        if not params:
+            return
+        layers = self.checked("layers", ("copper_layer_count",),
+                              copper_layers, params.get("copper_layer_count")) or []
+        exit_layer = params.get("signal_layer")
+        if layers and not _is_layer(exit_layer, layers):
+            self.finding("layers", "exit layer must be a physical copper layer number in the stackup", "signal_layer")
+        elif layers and exit_layer in (layers[0], layers[-1]):
+            self.finding("layers", f"exit layer L{exit_layer} is an outer layer; routing on outer layers "
+                         "is never allowed, so the exit layer must be an inner layer", "signal_layer")
+        exit_layer = exit_layer if _is_layer(exit_layer, layers[1:-1]) else None
+        order = layers[::-1] if part and part["side"] == "back" else layers
+        mount = order[0] if order else None
+        exit_depth = order.index(exit_layer) if exit_layer is not None else None
+        pth = bool(part and part["mount"] == "PTH")
+        disc_layer = order[exit_depth + 1] if part and not pth and exit_depth is not None else None
+        row_by_layer = {layer: {"layer": layer, "base": None, "hole": None,
+                                "tuned": None, "antipad": None, "tuned_target": None,
+                                "antipad_target": None} for layer in layers}
+        self.geometry.update(layers=list(row_by_layer.values()), mount_layer=mount,
+                             signal_layer=exit_layer, disc_layer=disc_layer)
+        radius, angles, middle_angles = self.read_ring(params.get("ground_ring"))
+        width = self.numeric(params.get("trace_width"), "trace width", "trace_width")
+        gap = self.numeric(params.get("ground_pour_gap"), "ground-pour gap", "ground_pour_gap", False)
+        if gap is not None and gap < 0:
+            self.finding("dimension", "ground-pour gap must be nonnegative", "ground_pour_gap")
+            gap = None
+        clock = self.checked("dimension", ("clock_deg",), number, params.get("clock_deg"), "clock")
+        channel = width + 2 * gap if width is not None and gap is not None else None
+        if channel is not None and not math.isfinite(channel):
+            self.finding("dimension", "channel width must be finite", "trace_width", "ground_pour_gap")
+            channel = None
+        self.geometry.update(ring_radius=radius, trace_width=width, gap=gap, channel_width=channel)
+
+        span = _signal_span(part, layers, mount, exit_layer)
+        eligible = _eligible_overrides(span, mount, exit_layer)
+        tuned, antipads = self.read_layer_settings(params, span, eligible, mount, exit_layer,
+                                                   order[-1] if pth and order else None)
+        self.draw_signal(part, params.get("signal_via"), order, exit_depth, row_by_layer)
+        self.draw_tuning(part, tuned, row_by_layer, gap)
+        ground_exit = exit_depth if part else None
+        lands, ground, ground_vias = self.draw_ground(params.get("ground_via"), order, ground_exit,
+                                                     pth, radius, angles, middle_angles)
+        half_width = width / 2 + gap if channel is not None else None
+        corridor = [0, radius, half_width] if radius is not None and half_width is not None else None
+        if corridor and exit_layer is not None:
+            intrusion = _ground_corridor_intrusion(
+                ground_vias, exit_layer, corridor, lambda via: range(via["layers"][0], via["layers"][1] + 1))
+            if intrusion:
+                self.corridor_finding(intrusion, ground, radius, half_width)
+        self.draw_antipads(antipads, row_by_layer, lands, gap)
+        if disc_layer is not None and radius is not None and ground["diameter"] is not None:
+            self.draw_disc(part, disc_layer, radius, ground["diameter"], lands, row_by_layer)
+        self.draw_exit(exit_layer, radius, width, corridor)
+        if not self.findings:
+            self.payload = {
+                "units": "mm", "coordinates": "x-right-y-up-ccw",
+                "anchors": {"signal": [0, 0], "exit_direction_deg": 0, "handoff": [radius, 0]},
+                "net_roles": ["signal", "ground"],
+                "pin_roles": {"signal": part["signal_pad"], "ground": part["ground_pad"]},
+                "layer_roles": {"mount": mount, "signal": exit_layer},
+                "default_clock_deg": clock, "objects": self.objects,
+            }
+
+    def corridor_finding(self, intrusion, ground, radius, half_width):
+        field = "drill" if (ground["drill"] or 0) > (ground["diameter"] or 0) else "diameter"
+        message = _corridor_message(intrusion)
+        x, y = intrusion["at"]
+        required_offset = half_width + ground[field] / 2
+        angle = minimum_angle = None
+        if x >= 0 and required_offset <= radius:
+            # Along the forward half of the ring, the centre's distance to the
+            # trace axis determines clearance from the side of the corridor.
+            angle = abs(math.degrees(math.atan2(y, x)))
+            minimum_angle = math.degrees(math.asin(required_offset / radius))
+            message += f". At {angle:.3g}° off the exit axis, the via needs at least {minimum_angle:.3g}°."
+        self.finding("exit-corridor", message, "ground_ring.start_deg", "ground_ring.end_deg",
+                     f"ground_via.{field}", "trace_width", "ground_pour_gap")
+        if minimum_angle is not None:
+            self.findings[-1].update(value_deg=angle, limit_deg=minimum_angle)
+
+    def read_ring(self, value):
+        ring = self.fields(value, ("radius", "start_deg", "end_deg", "count"), "ground ring", "ground_ring.radius")
+        radius = self.checked("ground-ring", ("ground_ring.radius",),
+                              number, ring.get("radius"), "ground radius", True)
+        start = self.numeric(ring.get("start_deg"), "arc start", "ground_ring.start_deg", False, "ground-ring")
+        end = self.numeric(ring.get("end_deg"), "arc end", "ground_ring.end_deg", False, "ground-ring")
+        count = ring.get("count")
+        previous = len(self.findings)
+        self.checked("ground-ring", ("ground_ring.count",), _arc_count, count)
+        count = count if len(self.findings) == previous else None
+        arc = None
+        if start is not None and end is not None:
+            arc = self.checked("ground-ring", ("ground_ring.start_deg", "ground_ring.end_deg"),
+                               _arc_sweep, float(start), float(end))
+        if arc is None or count is None:
+            return radius, [], []
+        sweep, full = arc
+        steps = self.checked("ground-ring", ("ground_ring.count",), _arc_steps, full, count)
+        if steps is None:
+            return radius, [], []
+        self.geometry["ring_pitch"] = sweep / steps
+        start = float(start)
+        return radius, _radial_angles(start, sweep, steps, count), _radial_angles(start, sweep, steps, steps, 0.5)
+
+    def read_via(self, value, name, label, fields):
+        config = self.fields(value, fields, label, f"{name}.diameter")
+        drill = self.numeric(config.get("drill"), f"{label} drill", f"{name}.drill")
+        diameter = self.numeric(config.get("diameter"), f"{label} pad diameter", f"{name}.diameter")
+        if drill is not None and diameter is not None:
+            self.checked("via-annulus", (f"{name}.diameter", f"{name}.drill"), _via_annulus, drill, diameter)
+        return {**config, "drill": drill, "diameter": diameter}
+
+    def read_layer_settings(self, params, span, eligible, mount, exit_layer, opposite):
+        settings = []
+        for name, label, fields in (
+                ("signal_pads", "signal pad", ("mount", "exit", "inner", "overrides")),
+                ("antipads", "antipad", ("mount", "exit", "overrides"))):
+            config = self.fields(params.get(name), fields, label, f"{name}.mount")
+            overrides = self.read_overrides(config.get("overrides"), name, label,
+                                            eligible if exit_layer is not None and span else None)
+            values = {}
+            parsed = {}
+            for layer in span:
+                if layer == mount or layer == exit_layer:
+                    key = "mount" if layer == mount else "exit"
+                    target = source = f"{name}.{key}"
+                    value = config.get(key)
+                else:
+                    target = f"{name}.overrides.{layer}"
+                    if layer in overrides:
+                        source = target
+                        value = overrides[layer]
+                    elif name == "antipads":
+                        source = f"{name}.exit"
+                        value = config.get("exit")
+                    elif layer != opposite:
+                        source = f"{name}.inner"
+                        value = config.get("inner")
+                    else:
+                        source = target
+                        value = None
+                if source not in parsed:
+                    description = f"{label} L{layer}"
+                    parsed[source] = (None if value is None and name == "signal_pads" else
+                                      self.numeric(value, description, source if name == "antipads" else target))
+                values[layer] = (parsed[source], target)
+            # A uniform setting must be valid even when no other inner layers use it.
+            if name == "signal_pads" and f"{name}.inner" not in parsed and config.get("inner") is not None:
+                self.numeric(config["inner"], "uniform inner signal pad diameter", f"{name}.inner")
+            settings.append(values)
+        return settings
+
+    def read_overrides(self, entries, name, label, eligible):
+        if not isinstance(entries, list):
+            self.finding("recipe", f"{label} overrides require a list of physical layer and diameter entries")
+            return {}
+        overrides = {}
+        for entry in entries:
+            config = self.fields(entry, ("layer", "diameter"), f"{label} override")
+            layer = config.get("layer")
+            if type(layer) is not int or (eligible is not None and layer not in eligible):
+                self.finding("layers", f"{label} override layer {layer!r} is ineligible for this transition",
+                             f"{name}.overrides.{layer}")
+            elif layer in overrides:
+                self.finding("layers", f"{label}: duplicate override for layer {layer}", f"{name}.overrides.{layer}")
             else:
-                hole[layer] = part["signal_drill"]
-        warnings += _annular_warning("footprint signal land", land, part["signal_drill"], "drilled")
-    else:
-        config = params["signal_via"]
-        _keys(config, ["diameter", "drill"], "signal via")
-        base[mount_layer] = land
+                overrides[layer] = config.get("diameter")
+        return overrides
+
+    def draw_signal(self, part, value, order, exit_depth, rows):
+        if part is None:
+            return
+        if part["mount"] == "PTH":
+            if value is not None:
+                self.finding("recipe", "PTH center pin already supplies the signal barrel; signal_via must be null",
+                             "signal_via.diameter")
+            for layer in order:
+                rows[layer]["hole"] = part["signal_drill"]
+            land_layers = order[:1] + order[-1:]
+            if exit_depth is not None:
+                land_layers.append(order[exit_depth])
+            for layer in land_layers:
+                rows[layer]["base"] = part["signal_land"]
+            return
+
+        config = self.read_via(value, "signal_via", "signal via", ("diameter", "drill"))
+        if order:
+            rows[order[0]]["base"] = part["signal_land"]
+        if exit_depth is None or (config["diameter"] is None and config["drill"] is None):
+            return
+        self.annular("signal via", config["diameter"], config["drill"], "microvia",
+                     "signal_via.diameter", "signal_via.drill")
         for depth in range(exit_depth):
-            via = _via(f"signal-{depth}", "signal", [0, 0], pair(depth), config, "microvia")
-            via_layers(via, layers)
-            objects.append(via)
-            for layer in via["layers"]:
-                base[layer] = max(base.get(layer, 0), via["diameter"])
-        warnings += _annular_warning("signal via", config["diameter"], config["drill"], "microvia")
-    tuned = _signal_diameters(params["signal_pads"], antipad_layers, mount_layer, signal_layer, opposite)
-    for layer in antipad_layers:
-        diameter = tuned.get(layer)
-        if diameter is None:
-            continue  # Omission applies to generated enlargement, never base geometry.
-        number(diameter, f"tuned signal copper L{layer}", True)
-        if diameter < base.get(layer, 0):
-            raise RFError(f"L{layer}: tuned copper cannot shrink the approved base/via minimum")
-        if layer in hole and diameter <= hole[layer]:
-            raise RFError(f"L{layer}: tuned copper must exceed the plated signal hole")
-        if diameter == base.get(layer):
-            continue
-        # A tuning disc is measured against the hole it surrounds on its
-        # layer: the pin's barrel, or the signal microvia.
-        if pth:
-            warnings += _annular_warning(f"signal copper L{layer}", diameter, part["signal_drill"], "drilled")
+            pair = sorted(order[depth:depth + 2])
+            self.objects.append(_via(f"signal-{depth}", "signal", [0, 0], pair, config, "microvia"))
+            for layer in pair:
+                rows[layer]["base"] = max(rows[layer]["base"] or 0, config["diameter"] or 0) or None
+                rows[layer]["hole"] = config["drill"]
+
+    def draw_tuning(self, part, tuned, rows, gap):
+        for layer, (diameter, target) in tuned.items():
+            row = rows[layer]
+            row.update(tuned=diameter, tuned_target=target)
+            if diameter is None or diameter == row["base"]:
+                continue
+            base, drill = row["base"], row["hole"]
+            if base is not None and diameter < base:
+                self.finding("signal-tuning", f"L{layer}: tuned copper cannot shrink the approved base/via minimum", target)
+            elif base is None and part["mount"] == "PTH" and diameter <= drill:
+                self.finding("signal-tuning", f"L{layer}: tuned copper must exceed the plated signal hole", target)
+            else:
+                self.annular(f"signal copper L{layer}", diameter, drill,
+                             "drilled" if part["mount"] == "PTH" else "microvia", target)
+            self.objects.append({"id": f"signal-copper-{layer}", "type": "copper", "shape": "circle",
+                                 "purpose": "signal-overlay", "net": "signal", "at": [0, 0],
+                                 "layer": layer, "diameter": diameter})
+
+        mount = self.geometry["mount_layer"]
+        if mount in rows and gap is not None and part:
+            row = rows[mount]
+            signal_size = max(row[key] or 0 for key in ("base", "hole", "tuned"))
+            if signal_size + 2 * gap > part["ground_annulus"]["inner_diameter"] + 2e-9:
+                self.finding("footprint-ground-clearance",
+                             f"L{mount}: signal copper or required gap reaches the footprint ground pad",
+                             "signal_pads.mount", "ground_pour_gap")
+
+    def draw_ground(self, value, order, exit_depth, pth, radius, angles, middle):
+        ground = self.read_via(value, "ground_via", "ground via",
+                               ("via_type", "diameter", "drill", "construction"))
+        via_type, construction = ground.get("via_type"), ground.get("construction")
+        spans = []
+        if via_type == "through":
+            if construction is not None:
+                self.finding("recipe", "through ground vias span the whole board; construction must be null",
+                             "ground_via.construction")
+            if order:
+                spans.append((sorted((order[0], order[-1])), sorted(order), angles, ""))
+        elif via_type == "microvia":
+            if construction not in ("stacked", "staggered"):
+                self.finding("recipe", "microvia ground ring construction must be stacked or staggered",
+                             "ground_via.construction")
+            elif pth or exit_depth is not None:
+                ring_depth = len(order) - 1 if pth else exit_depth + 1
+                for depth in range(ring_depth):
+                    pair = sorted(order[depth:depth + 2])
+                    staggered = construction == "staggered" and depth % 2
+                    spans.append((pair, pair, middle if staggered else angles, f"-{depth}"))
         else:
-            warnings += _annular_warning(f"signal copper L{layer}", diameter,
-                                         params["signal_via"]["drill"], "microvia")
-        objects.append({"id": f"signal-copper-{layer}", "type": "copper", "shape": "circle",
-                        "purpose": "signal-overlay", "net": "signal", "at": [0, 0],
-                        "layer": layer, "diameter": diameter})
+            self.finding("recipe", "ground via type must be through or microvia", "ground_via.via_type")
 
-    # Ground via ring. lands[layer] maps a position name to (angle, centre)
-    # for every ground land on that layer.
-    ground = params["ground_via"]
-    _keys(ground, ["via_type", "diameter", "drill", "construction"], "ground via")
-    lands = {}
-    if ground["via_type"] == "through":
-        if ground["construction"] is not None:
-            raise RFError("through ground vias span the whole board; construction must be null")
-        for i, angle in enumerate(angles):
-            via = _via(f"ground-{i}", "ground", at(angle), [layers[0], layers[-1]], ground, "through")
-            via_layers(via, layers)
-            objects.append(via)
-            for layer in layers:
-                lands.setdefault(layer, {})[str(i)] = (angle, via["at"])
-    elif ground["via_type"] == "microvia":
-        if ground["construction"] not in ("stacked", "staggered"):
-            raise RFError("microvia ground ring construction must be stacked or staggered")
-        # The extent is derived, never chosen: the whole board for a
-        # through-hole pin, the mount layer to the ground disc layer (one
-        # below the exit) for an SMD pin.
-        ring_depth = len(order) - 1 if pth else exit_depth + 1
-        middle = (arc_midpoints(ring["start_deg"], ring["end_deg"], ring["count"])
-                  if ground["construction"] == "staggered" else None)
-        for depth in range(ring_depth):
-            staggered = middle is not None and depth % 2
-            for i, angle in enumerate(middle if staggered else angles):
-                name = f"m{i}" if staggered else str(i)
-                via = _via(f"ground-{name}-{depth}", "ground", at(angle), pair(depth), ground, "microvia")
-                via_layers(via, layers)
-                objects.append(via)
-                for layer in via["layers"]:
-                    lands.setdefault(layer, {})[name] = (angle, via["at"])
-    else:
-        raise RFError("ground via type must be through or microvia")
-    ground_hole = "microvia" if ground["via_type"] == "microvia" else "drilled"
-    warnings += _annular_warning("ground via", ground["diameter"], ground["drill"], ground_hole)
-    for layer in sorted(lands):
-        # Lands may be tangent, never overlapping, on every layer where they
-        # coexist. A staggered ring has both sets on its shared layers. All
-        # centres lie on one circle, so angular neighbours are the closest.
-        ordered = sorted(lands[layer].values())
-        if len(ordered) > 1 and any(
-                math.dist(ordered[i][1], ordered[(i + 1) % len(ordered)][1]) < ground["diameter"] - 1e-9
-                for i in range(len(ordered))):
-            raise RFError(f"L{layer}: ground via lands overlap; change the recipe explicitly")
+        lands = {}
+        vias = []
+        if radius is None or (ground["diameter"] is None and ground["drill"] is None):
+            return lands, ground, vias
+        for depth, (span, occupied, positions, suffix) in enumerate(spans):
+            prefix = "m" if construction == "staggered" and depth % 2 else ""
+            for index, angle in enumerate(positions):
+                name = f"{prefix}{index}"
+                at = [round(radius * math.cos(math.radians(angle)), 12),
+                      round(radius * math.sin(math.radians(angle)), 12)]
+                via = _via(f"ground-{name}{suffix}", "ground", at, span, ground, via_type)
+                vias.append(via)
+                for layer in occupied:
+                    lands.setdefault(layer, {}).setdefault(name, (angle, via))
+        self.objects.extend(vias)
 
-    # The corridor runs from the signal centre to the trace end and stops there.
-    corridor = [0, radius, width / 2 + gap]
-    validate_ground_corridor(objects, layers, signal_layer, corridor)
-    antipads = _antipad_diameters(params["antipads"], antipad_layers, mount_layer, signal_layer)
-    for layer in antipad_layers:
-        diameter = antipads[layer]
-        number(diameter, f"antipad L{layer}", True)
-        signal_size = max(base.get(layer, 0), hole.get(layer, 0), tuned.get(layer) or 0)
-        if diameter < signal_size + 2 * gap:
-            raise RFError(f"L{layer}: antipad must include signal copper and configured ground-pour gap")
-        if layer == mount_layer and signal_size + 2 * gap > annulus["inner_diameter"] + 2e-9:
-            raise RFError(f"L{layer}: signal copper or required gap reaches the footprint ground pad")
-        for obj in objects:
-            if obj["net"] == "ground" and obj["type"] in ("via", "copper"):
-                present = via_layers(obj, layers) if obj["type"] == "via" else [obj["layer"]]
-                if layer in present and math.hypot(*obj["at"]) - obj["diameter"] / 2 < diameter / 2 - 1e-9:
-                    raise RFError(f"{obj['id']}: ground copper intrudes on L{layer} antipad")
-        objects.append({"id": f"antipad-{layer}", "type": "keepout", "net": "ground",
-                        "shape": "polygon", "layers": [layer], "purpose": "antipad",
-                        "points": _circle_points([0, 0], diameter / 2),
-                        "prohibit": ["copperpour"], "tolerance_mm": TOLERANCE_MM})
-    if not pth:
-        # Solid ground directly below the exit layer, with no antipad, so that
-        # ordinary clearance checking fails anything routed under the launch.
-        disc_layer = order[exit_depth + 1]
-        disc_diameter = 2 * radius + ground["diameter"]
-        objects.append({"id": "ground-disc", "type": "copper", "shape": "circle",
-                        "purpose": "ground-disc", "net": "ground", "at": [0, 0],
-                        "layer": disc_layer, "diameter": disc_diameter})
-        # The disc is tied to the footprint ground pad when ring lands overlap
-        # the annular pad on the mount layer and the disc on its own layer.
-        # Otherwise it relies on the board's flood for its connection.
-        reach = ground["diameter"] / 2
+        if vias:
+            self.annular("ground via", ground["diameter"], ground["drill"],
+                         "microvia" if via_type == "microvia" else "drilled",
+                         "ground_via.diameter", "ground_via.drill")
+        diameter = ground["diameter"]
+        if diameter is not None:
+            for layer, positions in sorted(lands.items()):
+                # All centres lie on one circle. Angular neighbours are the closest.
+                ordered = sorted(positions.values(), key=lambda entry: entry[0])
+                if len(ordered) < 2:
+                    continue
+                spacing = min(math.dist(previous[1]["at"], current[1]["at"])
+                              for previous, current in zip(ordered[-1:] + ordered[:-1], ordered))
+                if spacing < diameter - 1e-9:
+                    self.finding("ground-land-overlap", f"L{layer}: ground via lands overlap. "
+                                 f"Pad diameter {diameter:g} mm exceeds {spacing:.6g} mm spacing.",
+                                 "ground_ring.count", "ground_via.diameter", "ground_ring.radius")
+                    break
+        return lands, ground, vias
+
+    def draw_antipads(self, antipads, rows, lands, gap):
+        for layer, (diameter, target) in antipads.items():
+            row = rows[layer]
+            row.update(antipad=diameter, antipad_target=target)
+            if diameter is None:
+                continue
+            signal_size = max(row[key] or 0 for key in ("base", "hole", "tuned"))
+            if gap is not None and signal_size and diameter < signal_size + 2 * gap:
+                self.finding("antipad", f"L{layer}: antipad must include signal copper and configured "
+                             f"ground-pour gap ({signal_size + 2 * gap:g} mm minimum).",
+                             target, "ground_pour_gap", row["tuned_target"])
+            for _, via in lands.get(layer, {}).values():
+                if via["diameter"] is not None and math.hypot(*via["at"]) - via["diameter"] / 2 < diameter / 2 - 1e-9:
+                    self.finding("antipad", f"{via['id']}: ground copper intrudes on L{layer} antipad",
+                                 target, "ground_via.diameter", "ground_ring.radius")
+                    break
+            points = self.checked("antipad", (target,), _circle_points, [0, 0], diameter / 2)
+            if points is not None:
+                self.objects.append({"id": f"antipad-{layer}", "type": "keepout", "net": "ground",
+                                     "shape": "polygon", "layers": [layer], "purpose": "antipad",
+                                     "points": points, "prohibit": ["copperpour"], "tolerance_mm": TOLERANCE_MM})
+
+    def draw_disc(self, part, layer, radius, diameter, lands, rows):
+        disc_diameter = 2 * radius + diameter
+        if not math.isfinite(disc_diameter):
+            self.finding("dimension", "ground disc diameter must be finite", "ground_ring.radius", "ground_via.diameter")
+            return
+        self.objects.append({"id": "ground-disc", "type": "copper", "shape": "circle",
+                             "purpose": "ground-disc", "net": "ground", "at": [0, 0],
+                             "layer": layer, "diameter": disc_diameter})
+        rows[layer]["base"] = disc_diameter
+        if not lands:
+            return
+        reach = diameter / 2
+        annulus = part["ground_annulus"]
         on_pad = (radius + reach > annulus["inner_diameter"] / 2 + 1e-9 and
                   radius - reach < annulus["outer_diameter"] / 2 - 1e-9)
-        on_disc = disc_layer in lands
-        if not (on_pad and on_disc):
-            warnings.append({
+        if not (on_pad and layer in lands):
+            self.warnings.append({
                 "code": "ground-disc-not-tied-to-pad", "subject": "ground disc",
+                "targets": ("ground_ring.radius", "ground_via.diameter"),
                 "message": "ground disc: the ground ring does not land on both the footprint "
                            "ground pad and the disc, so the disc relies on the board's flood "
                            "for its connection"})
-    objects.append({"id": "exit-corridor", "type": "keepout", "net": "ground",
-                    "shape": "polygon", "layers": [signal_layer], "purpose": "exit-corridor",
-                    "points": [[0, -corridor[2]], [corridor[1], -corridor[2]],
-                               [corridor[1], corridor[2]], [0, corridor[2]]],
-                    "prohibit": ["copperpour"]})
-    # The exit trace is part of the transition so it stays clocked with the
-    # ground ring. Its end is the handoff where designer routing starts.
-    objects.append({"id": "exit-trace", "type": "track", "net": "signal",
-                    "layer": signal_layer, "width": width,
-                    "start": [0, 0], "end": [radius, 0]})
-    # Clock is stored as authoring provenance; exact payload remains local +X exit.
-    # Workflow applies per-instance clock and pose once, preserving reusable geometry.
-    payload = {"units": "mm", "coordinates": "x-right-y-up-ccw",
-               "anchors": {"signal": [0, 0], "exit_direction_deg": 0,
-                           "handoff": [radius, 0]},
-               "net_roles": ["signal", "ground"],
-               "pin_roles": {"signal": part["signal_pad"], "ground": part["ground_pad"]},
-               "layer_roles": {"mount": mount_layer, "signal": signal_layer},
-               "default_clock_deg": clock, "objects": objects}
-    return payload, warnings
+
+    def draw_exit(self, layer, radius, width, corridor):
+        if layer is None or radius is None:
+            return
+        if corridor:
+            half_width = corridor[2]
+            self.objects.append({"id": "exit-corridor", "type": "keepout", "net": "ground",
+                                 "shape": "polygon", "layers": [layer], "purpose": "exit-corridor",
+                                 "points": [[0, -half_width], [radius, -half_width],
+                                            [radius, half_width], [0, half_width]], "prohibit": ["copperpour"]})
+        if width is not None:
+            self.objects.append({"id": "exit-trace", "type": "track", "net": "signal",
+                                 "layer": layer, "width": float(width), "start": [0, 0], "end": [radius, 0]})
 
 
 def _name(name):
@@ -561,13 +803,21 @@ def _name(name):
     return name
 
 
-def make_artifact(recipe, name):
+def make_artifact(recipe, name, *, review=None):
     """Build the saved form of a transition, identified by its name.
 
     A transition is netclass-agnostic and has no revision or lineage. It
     stores no timestamp: "last saved" is its file's modification time.
+    Pass the live review of this recipe to reuse its validated payload.
     """
-    payload = generate_payload(recipe)
+    if review is None:
+        payload = generate_payload(recipe)
+    else:
+        if review["findings"]:
+            raise RFError(review["findings"][0]["message"])
+        payload = review["payload"]
+        if payload is None:
+            raise RFError("a valid transition is required")
     _name(name)
     params = recipe["parameters"]
     part = recipe["dependencies"]["base_part"]

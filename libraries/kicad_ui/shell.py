@@ -112,14 +112,19 @@ class ChecklistView(wx.Panel):
         lines = tuple(lines)
         if lines != self.lines:
             self.lines = lines
-            self.SetMinSize((self.GetMinSize().width,
-                             self.row_height() * max(1, len(lines))))
+            rows = len(lines) + sum(bool(line.detail) for line in lines)
+            self.SetMinSize((self.GetMinSize().width, self.row_height() * max(1, rows)))
             self.Refresh()
 
     def clicked(self, event):
-        index = event.GetY() // self.row_height()
-        if self.on_select and 0 <= index < len(self.lines):
-            self.on_select(index, self.lines[index])
+        row = event.GetY() // self.row_height()
+        for index, line in enumerate(self.lines):
+            occupied = 1 + bool(line.detail)
+            if 0 <= row < occupied:
+                if self.on_select:
+                    self.on_select(index, line)
+                break
+            row -= occupied
         event.Skip()
 
     def paint(self, event):
@@ -129,8 +134,8 @@ class ChecklistView(wx.Panel):
         dc.Clear()
         dc.SetFont(self.GetFont())
         width, height = self.GetClientSize().width, self.row_height()
-        for index, line in enumerate(self.lines):
-            top = index * height
+        top = 0
+        for line in self.lines:
             draw_status_icon(dc, line.status, 0, top + (height - 14) // 2, palette)
             _w, text_height = dc.GetTextExtent(line.label)
             dc.SetTextForeground(palette.text)
@@ -139,6 +144,11 @@ class ChecklistView(wx.Panel):
                 dc.SetTextForeground(palette.muted)
                 dc.DrawText(line.count, width - dc.GetTextExtent(line.count)[0],
                             top + (height - text_height) // 2)
+            top += height
+            if line.detail:
+                dc.SetTextForeground(palette.text)
+                dc.DrawText(line.detail, 20, top + (height - text_height) // 2)
+                top += height
 
 
 class Spotlight:

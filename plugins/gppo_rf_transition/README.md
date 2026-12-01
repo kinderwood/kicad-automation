@@ -26,8 +26,10 @@ plugin.
 4. On **Layers**, choose the mount side, copper layer count and signal exit.
    The cross-section shows the path from the connector to the exit. L1 is
    always the top face. If a smaller count excludes the exit, choose a new one.
-5. On **Transition**, enter the remaining recipe parameters in the JSON editor.
-   Choose **Validate / Preview** to inspect the geometry. The editor uses millimetres.
+5. On **Transition**, enter the simulation dimensions on **Signal vias**, **Ground vias**,
+   **Signal exit** and **Layers**. Both previews update as you edit. Select a
+   layer to inspect its copper. The blue box identifies settings to revisit.
+   Annular-ring warnings allow saving. Blocking findings disable Save.
 6. Use toolbar **Save** to write the transition into the library. A new
    transition appears in the list after its first successful save. Confirm
    before replacing different content. An unchanged file keeps its timestamp.
@@ -39,9 +41,9 @@ source footprint and the saved transition.
 
 ## Recipe settings
 
-Enter distances in millimetres and angles in degrees. Local geometry uses
+The toolbar selects the display unit. Files store distances in millimetres and angles in degrees. Local geometry uses
 +X right, +Y up and counterclockwise positive angles. The signal starts at
-the origin, with the exit along +X. `clock_deg` sets the default instance pose.
+the origin, with the exit along +X. The Designer writes a zero clock. Workflow rotates the transition during placement.
 
 | Setting | What to enter |
 |---|---|
@@ -54,7 +56,7 @@ the origin, with the exit along +X. `clock_deg` sets the default instance pose.
 | `antipads` | Independent `mount` and `exit` diameters and a list of `overrides`. Every other required layer uses the exit diameter by default |
 | `trace_width` | Exit trace width |
 | `ground_pour_gap` | Required gap to the ground flood |
-| `clock_deg` | Default clock angle |
+| `clock_deg` | Zero for an authored transition |
 
 Each override is an object with a physical `layer` number and a `diameter`.
 Use a `null` signal pad diameter to retain the source pad, via land or bare
@@ -64,13 +66,6 @@ board. SMD antipads cover the mounting side through the exit layer.
 
 For example, a ground arc from 310° to 50° with five vias uses 310°, 335°,
 0°, 25° and 50°. Use a sweep of ±360° for a full ring.
-
-The included experimental B012-L13-01 source has a 15 mil (0.381 mm) plated
-hole and a 23 mil (0.5842 mm) signal land. The current JSON editor reports its 4 mil (0.1016 mm)
-source annulus as a warning. The contract applies that check to transition
-vias and added tuning copper; correcting the source-only warning is part of
-the [Transition handoff](DESIGN.md#developer-handoff). See the
-[worked example](../../examples/gppo_demo/README.md).
 
 The Designer validates launch geometry against the
 [RF transition contract](../../docs/rf-transition-contract.md). Review native

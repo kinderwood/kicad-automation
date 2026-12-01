@@ -2,7 +2,7 @@
 
 from datetime import datetime
 import hashlib
-import json
+from math import ceil
 import os
 from pathlib import Path
 from threading import Thread
@@ -17,11 +17,11 @@ from .editor import RFRecipeEditor
 from .kicad_ui import icons
 from .kicad_ui.appearance import ui_palette
 from .kicad_ui.shell import SteppedDialog, Toolbar, UnitButton
-from .kicad_ui.status import DONE, MISSING, OPTIONAL, Line
+from .kicad_ui.status import CAUTION, DONE, MISSING, OPTIONAL, Line
 from .kicad_ui.tables import FilteredTable
 from .layers import LayersPage
-from .model import (RFError, RFExistsError, artifact_path, canonical, capability_report,
-                    default_recipe, list_library, load_artifact, make_artifact, recipe_warnings,
+from .model import (MIL_MM, RFError, RFExistsError, artifact_path, canonical, capability_report,
+                    default_recipe, list_library, load_artifact, make_artifact, review_draft,
                     save_artifact)
 
 
@@ -30,7 +30,16 @@ STEPS = ("Transitions Library", "Connector", "Layers", "Transition")
 DESCRIPTIONS = ("Open a transition or create one in this library.",
                 "Select the specified connector footprint.",
                 "Set the mount side, copper layer count and signal exit.",
-                "Edit the transition recipe and preview its geometry.")
+                "Set the ground ring, the exit and the copper on each layer. "
+                "The drawings follow every change.")
+GEOMETRY_CHECKS = (
+    ("ground-ring", "Ground ring"),
+    ("ground-land-overlap", "Lands clear of each other"),
+    ("exit-corridor", "Exit channel clear"),
+    ("antipad", "Antipads"),
+    ("annular-ring", "Annular rings"),
+    ("ground-disc-not-tied-to-pad", "Ground disc"),
+)
 COLUMNS = (
     ("name", "Name", "Search name"),
     ("connector", "Connector", "Search connector"),
@@ -121,9 +130,15 @@ class RFDesignerDialog(SteppedDialog):
         self.saved_artifact = None
         self.saved_draft = None
         self.source_defaults_applied = False
-        self.checked_geometry = None
+        self.recipe = default_recipe()
+        self.copper_layer_count = None
+        self.signal_layer = None
         self.candidate = None
-        self.validation_error = None
+        self.review = None
+        self.transition_issues = ()
+        self.finding_cursor = {}
+        self.message_history = []
+        self.diagnostics = ()
         self.catalog = {}
         self.connector_catalog = connector_catalog
         self.connector_scan_started = False
@@ -131,14 +146,16 @@ class RFDesignerDialog(SteppedDialog):
         self.current_step = 0
         self.messages = wx.TextCtrl(self, style=wx.TE_MULTILINE | wx.TE_READONLY)
         toolbar = self.build_toolbar()
+        # Leave room for a source finding and one measured warning.
+        guidance_rows = (1, 2, 2, len(GEOMETRY_CHECKS) + 2)
         self.build_shell(toolbar, STEPS, (), DESCRIPTIONS[0], self.select_step, self.go_to_finding,
                          messages=self.messages, identity=self.build_identity,
-                         guidance_sizes=list(zip(DESCRIPTIONS, (1, 2, 2, 1))))
+                         guidance_sizes=tuple(zip(DESCRIPTIONS, guidance_rows)))
         self.build_library(self.pages[0])
         connector_page = self.pages[1]
         connector_page.SetScrollRate(0, 0)
         self.connector = ConnectorPage(connector_page, self.TAB_INSET, self.connector_changed, self.log)
-        self.connector.notebook.Bind(wx.EVT_NOTEBOOK_PAGE_CHANGED, self.connector_tab_changed)
+        self.connector.notebook.Bind(wx.EVT_NOTEBOOK_PAGE_CHANGED, self.tab_changed)
         connector_page.GetSizer().Add(self.connector, 1, wx.EXPAND)
         layers_page = self.pages[2]
         self.layers = LayersPage(layers_page, self.change_layer_settings, self.connector.set_side)
@@ -146,9 +163,10 @@ class RFDesignerDialog(SteppedDialog):
         layers_page.FitInside()
         self.Layout()
         editor_page = self.pages[-1]
-        self.recipe_editor = RFRecipeEditor(editor_page, self.refresh_draft, self.validate_preview)
-        editor_page.GetSizer().Add(self.recipe_editor, 1, wx.EXPAND)
-        editor_page.FitInside()
+        editor_page.SetScrollRate(0, 0)
+        self.recipe_editor = RFRecipeEditor(editor_page, self.refresh_draft)
+        self.recipe_editor.pages.Bind(wx.EVT_NOTEBOOK_PAGE_CHANGED, self.tab_changed)
+        editor_page.GetSizer().Add(self.recipe_editor, 1, wx.EXPAND | wx.ALL, self.TAB_INSET)
         self.Bind(wx.EVT_CLOSE, self.close)
         self.Bind(wx.EVT_BUTTON, self.close, id=wx.ID_CANCEL)
         self.Bind(wx.EVT_SYS_COLOUR_CHANGED, self.system_colours_changed)
@@ -362,38 +380,31 @@ class RFDesignerDialog(SteppedDialog):
         self.refresh_draft()
 
     def connector_changed(self):
-        editor = self.recipe_editor
-        if self.connector.part and not self.source_defaults_applied:
-            editor.apply_source_defaults(self.connector.part)
+        connector = self.connector
+        if connector.part and not (self.source_defaults_applied or connector.error or connector.geometry_error):
+            self.recipe_editor.apply_source_defaults(connector.part)
             self.source_defaults_applied = True
-        editor.recipe["dependencies"]["base_part"] = self.connector.part
-        editor.changed()
-        if self.connector.geometry_error:
-            editor.show_error(self.connector.geometry_error)
+        self.refresh_draft()
 
     def change_layer_settings(self, count, exit_layer):
-        editor = self.recipe_editor
-        try:
-            params = json.loads(editor.editor.GetValue())
-        except ValueError:
-            return
-        if isinstance(params, dict):
-            params.update(copper_layer_count=count, signal_layer=exit_layer)
-            editor.editor.ChangeValue(json.dumps(params, indent=2))
-            editor.changed()
+        self.copper_layer_count = count
+        self.signal_layer = exit_layer
+        self.refresh_draft()
 
     def show_step(self, index):
+        index = max(0, min(index, len(STEPS) - 1))
+        previous_step = self.current_step
         if self.current_step == 2:
             self.layers.commit_count()
         self.spotlight.stop()
-        self.current_step = index = max(0, min(index, len(STEPS) - 1))
+        self.current_step = index
         self.step_list.SetSelection(index)
         self.book.SetSelection(index)
         if index == 1 and not self.connector_scan_started:
             self.refresh_connectors()
         if index == 1:
             wx.CallAfter(self.connector.fit_notebook)
-        if index == 3:
+        if index == 3 and index != previous_step:
             self.recipe_editor.pages.SetSelection(0)
         self.previous_button.Enable(index > 0)
         self.next_button.Enable(index < len(STEPS) - 1)
@@ -402,7 +413,7 @@ class RFDesignerDialog(SteppedDialog):
     def select_step(self, event):
         self.show_step(event.GetSelection())
 
-    def connector_tab_changed(self, event):
+    def tab_changed(self, event):
         self.spotlight.stop()
         event.Skip()
 
@@ -411,27 +422,51 @@ class RFDesignerDialog(SteppedDialog):
             self.library_notebook.SetSelection(0)
             self.table.results.SetFocus()
         elif self.current_step == 1:
-            target = self.connector.finding_target(index)
-            self.spotlight.show(target)
+            self.focus_finding(self.connector.finding_target(index))
         elif self.current_step == 2:
-            if self.layers.can_edit_layers:
-                target = (self.layers.copper_count if index == 0 or self.layers.copper_layer_count is None
-                          else self.layers.signal_exit)
-                self.spotlight.show(target)
-            elif self.active_name:
-                self.show_step(3)
-                self.spotlight.show(self.recipe_editor.editor)
+            self.focus_finding((self.layers.copper_count, self.layers.signal_exit)[index])
+        elif line.status in (MISSING, CAUTION):
+            issues = self.transition_issues[index]
+            if not issues:
+                return
+            offset = self.finding_cursor.get(index, 0)
+            for issue in (*issues[offset:], *issues[:offset]):
+                self.finding_cursor[index] = (issues.index(issue) + 1) % len(issues)
+                for path in issue["targets"]:
+                    if not path:
+                        continue
+                    if path == "connector":
+                        self.show_step(1)
+                        target = self.connector.finding_target(0)
+                    elif path in ("copper_layer_count", "signal_layer"):
+                        self.show_step(2)
+                        target = (self.layers.copper_count if path == "copper_layer_count"
+                                  else self.layers.signal_exit)
+                    else:
+                        target = self.recipe_editor.focus_parameter(path)
+                    if self.focus_finding(target):
+                        return
+            self.messages_button.SetValue(True)
+            self.toggle_messages(None)
+
+    def focus_finding(self, target):
+        if not target or not target.IsEnabled():
+            return False
+        self.spotlight.show(target)
+        if self.spotlight.scroll:
+            def after_scroll():
+                if target and self.spotlight.target is target:
+                    target.SetFocus()
+
+            wx.CallLater((len(self.spotlight.scroll) + 1) * self.spotlight.TICK, after_scroll)
         else:
-            self.recipe_editor.pages.SetSelection(0)
-            if self.current_step == 3 and self.connector.geometry_error:
-                self.spotlight.show(self.recipe_editor.report)
-            else:
-                self.recipe_editor.editor.SetFocus()
+            target.SetFocus()
+        return True
 
     def set_preview_unit(self, unit):
         self.unit_button.set_unit(unit)
-        self.recipe_editor.preview.unit = unit
-        self.recipe_editor.preview.Refresh()
+        self.recipe_editor.set_unit(unit)
+        self.refresh_guidance()
 
     def toggle_messages(self, event):
         self.messages.Show(self.messages_button.GetValue())
@@ -439,7 +474,15 @@ class RFDesignerDialog(SteppedDialog):
         self.Layout()
 
     def log(self, message):
-        self.messages.AppendText(str(message) + "\n")
+        self.message_history.append(str(message))
+        self.update_messages()
+
+    def update_messages(self):
+        text = "\n".join((*self.diagnostics, *self.message_history))
+        if self.messages.GetValue() != text:
+            selection = self.messages.GetSelection()
+            self.messages.ChangeValue(text)
+            self.messages.SetSelection(*selection)
 
     def operation_error(self, title, error):
         self.log(error)
@@ -454,6 +497,7 @@ class RFDesignerDialog(SteppedDialog):
         self.wrap_folder()
         self.connector.apply_theme()
         self.layers.apply_theme()
+        self.recipe_editor.apply_theme()
         self.Refresh()
 
     def system_colours_changed(self, event):
@@ -461,13 +505,9 @@ class RFDesignerDialog(SteppedDialog):
         event.Skip()
 
     def draft(self):
-        editor = self.recipe_editor
-        try:
-            parameters = canonical(json.loads(editor.editor.GetValue()))
-        except ValueError:
-            parameters = editor.editor.GetValue()
         connector = self.connector
-        return (parameters, connector.part, connector.source_id,
+        return (canonical(self.recipe_editor.draft_state()), self.copper_layer_count,
+                self.signal_layer, connector.part, connector.source_id,
                 str(connector.error or connector.geometry_error or ""),
                 connector.pinout_values, connector.side)
 
@@ -476,62 +516,48 @@ class RFDesignerDialog(SteppedDialog):
         return bool(self.active_name and (self.saved_artifact is None or self.draft() != self.saved_draft))
 
     def refresh_draft(self):
-        self.candidate = self.validation_error = None
+        self.candidate = None
         active = bool(self.active_name)
         editor = self.recipe_editor
         editor.Enable(active)
         self.connector.Enable(active)
-        params = None
-        recipe_valid = False
         source_error = self.connector.error or self.connector.geometry_error
+        part = self.connector.part if not source_error else None
+        editor.set_context(part, self.copper_layer_count, self.signal_layer, self.connector.side)
+        params = {**editor.draft_parameters(), "copper_layer_count": self.copper_layer_count,
+                  "signal_layer": self.signal_layer, "clock_deg": 0.0}
+        self.layers.set_values(params, self.connector.side, part["mount"] if part else None, active=active)
+        review = {"payload": None, "findings": [], "warnings": [], "geometry": {}}
         if active:
-            try:
-                if not capability_report(pcbnew.Version())["supported"]:
-                    raise RFError("unsupported KiCad runtime")
-                params = json.loads(editor.editor.GetValue())
-                candidate = make_artifact({**editor.recipe, "parameters": params}, self.active_name)
-                recipe_valid = True
-                if source_error is None:
-                    self.candidate = candidate
-            except (ValueError, KeyError, TypeError, OverflowError) as error:
-                self.validation_error = error
-            self.validation_error = source_error or self.validation_error
+            recipe = {**self.recipe, "dependencies": {"base_part": part}, "parameters": params}
+            review = review_draft(recipe)
+            input_findings = editor.draft_errors()
+            input_targets = {target for finding in input_findings for target in finding["targets"]}
+            findings = []
+            if source_error:
+                target = "source-geometry" if self.connector.geometry_error else "connector"
+                findings.append({"code": target, "message": str(source_error), "targets": ("connector",)})
+            if not capability_report(pcbnew.Version())["supported"]:
+                findings.append({"code": "runtime", "message": "Unsupported KiCad runtime", "targets": ()})
+            findings.extend(input_findings)
+            findings.extend(issue for issue in review["findings"]
+                            if not (source_error and issue["code"] == "connector")
+                            and not (issue["targets"] and set(issue["targets"]) <= input_targets))
+            if findings:
+                review = {**review, "findings": findings, "payload": None}
+            else:
+                self.candidate = make_artifact(recipe, self.active_name, review=review)
+        self.review = review
+        editor.set_review(review)
+        self.parameters = params
         modified = self.modified
         self.save_button.Enable(self.candidate is not None and modified)
-        params = params if isinstance(params, dict) else None
-        part = self.connector.part
-        self.layers.set_values(params, self.connector.side, part["mount"] if part else None, active=active)
-        layer_lines = self.layers.checklist_lines(active)
-        layers_valid = all(line.status == DONE for line in layer_lines)
-        layer_status = DONE if layers_valid else MISSING
-        connector_lines = self.connector.checklist_lines()
-        connector_status = MISSING if any(line.status == MISSING for line in connector_lines) else DONE
-        geometry = None if params is None else (
-            part, {key: value for key, value in params.items() if key not in ("copper_layer_count", "signal_layer")},
+        self.refresh_guidance()
+        self.diagnostics = tuple(
+            f"{severity} · {message}" for key, severity in (("findings", "ERROR"), ("warnings", "WARNING"))
+            for message in dict.fromkeys(issue["message"] for issue in review[key])
         )
-        if recipe_valid:
-            self.checked_geometry = geometry
-        # A pending exit blocks saving while an unchanged geometry check stays complete.
-        geometry_still_checked = not layers_valid and geometry is not None and geometry == self.checked_geometry
-        if self.connector.geometry_error:
-            transition_status = MISSING
-        elif recipe_valid or geometry_still_checked:
-            transition_status = DONE
-        else:
-            transition_status = MISSING if part and (layers_valid or params is None) else OPTIONAL
-        states = [DONE if active else MISSING, connector_status, layer_status, transition_status]
-        if not active:
-            states[1:] = [OPTIONAL] * 3
-            connector_lines = tuple(Line(OPTIONAL, line.label) for line in connector_lines)
-        if self.connector_scan_running and not self.connector.source_id:
-            connector_lines = (Line(OPTIONAL, "Reading footprint libraries…"), connector_lines[1])
-        self.step_list.set_statuses(states)
-        transition_label = "Review source geometry" if self.connector.geometry_error else "Recipe checked"
-        checklist = ((Line(states[0], "Transition chosen"),), connector_lines, layer_lines,
-                     (Line(states[3], transition_label),))
-        self.checklist.set_lines(checklist[self.current_step])
-        self.describe_step(STEPS[self.current_step], DESCRIPTIONS[self.current_step])
-        self.step_list.GetParent().Layout()
+        self.update_messages()
         state = ("—" if not self.active_name else "New · unsaved" if self.saved_artifact is None
                  else "Modified" if modified else "Saved")
         for label, text in zip(self.identity_values, (self.active_name or "—", state)):
@@ -539,35 +565,140 @@ class RFDesignerDialog(SteppedDialog):
             label.SetToolTip(text)
         self.identity_panel.Layout()
 
-    def validate_preview(self, event=None):
-        self.refresh_draft()
-        if self.candidate is None:
-            error = self.validation_error or RFError("Create or open a transition in the Library.")
-            self.recipe_editor.show_error(error)
-            self.log(error)
-            return
-        warnings = recipe_warnings(self.candidate["recipe"])
-        self.recipe_editor.display_artifact(self.candidate, warnings)
-        for warning in warnings:
-            self.log(warning["message"])
+    def refresh_guidance(self):
+        active = bool(self.active_name)
+        connector_lines = self.connector.checklist_lines()
+        layer_lines = self.layers.checklist_lines(active)
+        transition_lines = self.transition_checklist(active)
+        connector_status = MISSING if any(line.status == MISSING for line in connector_lines) else DONE
+        layer_status = DONE if all(line.status == DONE for line in layer_lines) else MISSING
+        if any(line.status == MISSING for line in transition_lines):
+            transition_status = MISSING
+        elif any(line.status == CAUTION for line in transition_lines):
+            transition_status = CAUTION
+        else:
+            transition_status = DONE if self.connector.part and not self.connector.error else OPTIONAL
+        states = [DONE if active else MISSING, connector_status, layer_status, transition_status]
+        if not active:
+            states[1:] = [OPTIONAL] * 3
+            connector_lines = tuple(Line(OPTIONAL, line.label) for line in connector_lines)
+        if self.connector_scan_running and not self.connector.source_id:
+            connector_lines = (Line(OPTIONAL, "Reading footprint libraries…"), connector_lines[1])
+        self.step_list.set_statuses(states)
+        checklist = ((Line(states[0], "Transition chosen"),), connector_lines, layer_lines, transition_lines)
+        self.checklist.set_lines(checklist[self.current_step])
+        self.describe_step(STEPS[self.current_step], DESCRIPTIONS[self.current_step])
+
+    def transition_checklist(self, active):
+        findings = {}
+        for severity in ("findings", "warnings"):
+            for issue in self.review[severity]:
+                code = issue["code"]
+                if code == "connector" or (code == "layers" and
+                                            set(issue["targets"]) <= {"copper_layer_count", "signal_layer"}):
+                    continue
+                category = self.geometry_check(issue)
+                findings.setdefault(category, []).append((severity, issue))
+        geometry = self.review["geometry"]
+        layer_rows = geometry.get("layers", ())
+        antipad_rows = [row for row in layer_rows if row.get("antipad_target")]
+        antipad_count = sum(row.get("antipad") is not None for row in antipad_rows)
+        count = self.parameters["ground_ring"]["count"]
+        ring_count = f"{count} {'via' if count == 1 else 'vias'}" if active and count is not None else ""
+        part = geometry.get("part")
+        pth = part is not None and part["mount"] == "PTH"
+        has_exit = part is not None and geometry.get("signal_layer") is not None
+        has_ring = geometry.get("ring_radius") is not None and geometry.get("ring_pitch") is not None
+        has_lands = has_ring and self.parameters["ground_via"]["diameter"] is not None
+        has_channel = has_exit and has_ring and geometry.get("channel_width") is not None
+        disc = geometry.get("disc_layer")
+        nominal = {
+            "ground-ring": (DONE if ring_count else OPTIONAL, ring_count),
+            "ground-land-overlap": (DONE if has_lands and part else OPTIONAL, ""),
+            "exit-corridor": (DONE if has_channel else OPTIONAL, ""),
+            "antipad": (DONE if antipad_rows else OPTIONAL,
+                        f"{antipad_count} of {len(antipad_rows)}" if antipad_rows else ""),
+            "annular-ring": (DONE if has_exit else OPTIONAL, ""),
+            "ground-disc-not-tied-to-pad": (DONE if disc and has_lands else OPTIONAL,
+                                          "not used" if pth else f"L{disc}" if disc else ""),
+        }
+        lines, targets = [], []
+        checks = list(GEOMETRY_CHECKS)
+        if "source" in findings:
+            checks.append(("source", "Review source geometry" if self.connector.geometry_error
+                           else "Review transition"))
+        for key, label in checks:
+            issues = findings.get(key, ())
+            if not issues:
+                status, count = nominal[key]
+                line = Line(status, label, count)
+            elif any(severity == "findings" for severity, _issue in issues):
+                count = f"{len(issues)} findings" if len(issues) > 1 else ""
+                codes = {issue["code"] for _severity, issue in issues}
+                if "ground-land-overlap" in codes:
+                    label = "Ground lands overlap"
+                elif "footprint-ground-clearance" in codes:
+                    label = "Footprint ground clearance"
+                if "exit-corridor" in codes and not count:
+                    angle = issues[0][1].get("limit_deg")
+                    count = f"needs {ceil(angle)}°" if angle is not None else "obstructed"
+                line = Line(MISSING, label, count)
+            elif len(issues) > 1:
+                line = Line(CAUTION, label, f"{len(issues)} warnings")
+            elif key == "annular-ring":
+                warning = issues[0][1]
+                unit = self.unit_button.unit
+                scale = {"mil": MIL_MM, "mm": 1, "in": 25.4}[unit]
+                hole = "Microvia" if warning["hole_type"] == "microvia" else "Drilled"
+                value, limit = warning["measured_mm"] / scale, warning["limit_mm"] / scale
+                if f"{value:.5g}" == f"{limit:.5g}":
+                    detail = f"{value:.9g} < {limit:.5g} {unit}"
+                else:
+                    detail = f"{hole} {value:.5g} < {limit:.5g} {unit}"
+                line = Line(CAUTION, label, detail=detail)
+            else:
+                line = Line(CAUTION, label, "needs flood")
+            lines.append(line)
+            targets.append(tuple(issue for _severity, issue in issues))
+        if tuple(targets) != self.transition_issues:
+            self.transition_issues = tuple(targets)
+            self.finding_cursor.clear()
+        return tuple(lines)
+
+    @staticmethod
+    def geometry_check(issue):
+        code = issue["code"]
+        if code in ("ground-ring", "ground-land-overlap", "exit-corridor", "antipad",
+                    "annular-ring", "ground-disc-not-tied-to-pad"):
+            return code
+        if code == "footprint-ground-clearance":
+            return "ground-land-overlap"
+        path = next((target for target in issue["targets"] if target), "")
+        if path.startswith("ground_ring"):
+            return "ground-ring"
+        if path.startswith("antipads"):
+            return "antipad"
+        if path in ("trace_width", "ground_pour_gap"):
+            return "exit-corridor"
+        if path.startswith(("signal_via", "signal_pads", "ground_via")):
+            return "annular-ring"
+        return "source"
 
     def replace_draft(self, name, artifact=None, path=None):
         self.active_name = name
         self.active_path = path
         self.saved_artifact = artifact
-        self.checked_geometry = None
-        recipe = artifact["recipe"] if artifact else default_recipe()
-        self.recipe_editor.set_recipe(recipe)
-        part = recipe["dependencies"]["base_part"]
+        self.recipe = artifact["recipe"] if artifact else default_recipe()
+        self.recipe_editor.set_recipe(self.recipe)
+        params = self.recipe["parameters"]
+        self.copper_layer_count = params["copper_layer_count"]
+        self.signal_layer = params["signal_layer"]
+        part = self.recipe["dependencies"]["base_part"]
         self.connector.set_part(part)
         self.source_defaults_applied = part is not None
-        self.recipe_editor.show_capabilities()
         self.saved_draft = self.draft() if artifact else None
         self.table.set_active(path)
-        if artifact:
-            self.validate_preview()
-        else:
-            self.refresh_draft()
+        self.refresh_draft()
 
     def can_leave_draft(self):
         if not self.modified:
@@ -648,8 +779,6 @@ class RFDesignerDialog(SteppedDialog):
             self.layers.commit_count()
         self.refresh_draft()
         if not self.candidate or not self.modified:
-            if self.validation_error:
-                self.operation_error("Save transition", self.validation_error)
             return False
         artifact = self.candidate
         target = artifact_path(self.library_folder, self.active_name)

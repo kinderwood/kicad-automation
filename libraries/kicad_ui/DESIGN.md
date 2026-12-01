@@ -22,6 +22,9 @@ gangs step is the reference for a tabbed editor beside a persistent preview.
 The family guide covers titled view groups and the read-only cells used for
 calculated values beside inputs. [Family interaction rules](../../docs/plugin-ui.md#make-the-interaction-familiar)
 
+Checklist rows can include a second line for a measurement or limit.
+Both lines select the same finding. Reserve the extra row when sizing the blue box.
+
 ## Tables and filters
 
 Use the common cells, bounded grid sizing and search control for assignment

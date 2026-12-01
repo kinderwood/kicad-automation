@@ -71,8 +71,7 @@ class LayersPage(wx.Panel):
         self.cross_section.Refresh()
 
     def set_values(self, params, side, pin_type, *, active):
-        self.can_edit_layers = active and params is not None
-        params = params or {}
+        self.can_edit_layers = active
         count = params.get("copper_layer_count")
         try:
             inner = copper_layers(count)[1:-1]
@@ -103,10 +102,6 @@ class LayersPage(wx.Panel):
         self.copper_count.Enable(self.can_edit_layers)
         self.signal_exit.Enable(self.can_edit_layers and count is not None)
         self.signal_exit.SetToolTip("Choose a physical inner layer." if exit_layer is None else "")
-        hint = "Fix the recipe JSON to edit layer settings." if active and not self.can_edit_layers else "Inner layers only"
-        if self.exit_hint.GetLabel() != hint:
-            self.exit_hint.SetLabel(hint)
-            self.Layout()
         self.cross_section.set_layers(count, exit_layer, side, pin_type)
 
     def change_count(self, event):
@@ -140,8 +135,6 @@ class LayersPage(wx.Panel):
     def checklist_lines(self, active):
         if not active:
             return (Line(OPTIONAL, "PCB copper layers"), Line(OPTIONAL, "Signal exit layer"))
-        if not self.can_edit_layers:
-            return (Line(MISSING, "Review recipe JSON"), Line(OPTIONAL, "Signal exit layer"))
         count, exit_layer = self.copper_layer_count, self.exit_layer
         return (
             Line(DONE, "PCB copper layers", str(count)) if count is not None else Line(MISSING, "Enter PCB copper layers"),

@@ -364,6 +364,79 @@ class RFRecipeTests(unittest.TestCase):
         with self.assertRaisesRegex(rf.RFError, "unsupported fields"):
             rf.generate_payload(recipe)
 
+    def test_draft_shows_overlapping_ground_lands_and_an_obstructed_exit(self):
+        recipe = rf.default_recipe(pth_part())
+        ground = recipe["parameters"]["ground_via"]
+        ground.update(via_type="through", construction=None, diameter=0.66, drill=0.3)
+        review = rf.review_draft(recipe)
+        self.assertIsNone(review["payload"])
+        by_code = {finding["code"]: finding for finding in review["findings"]}
+        self.assertEqual(by_code["ground-land-overlap"]["targets"][0], "ground_ring.count")
+        self.assertEqual(by_code["exit-corridor"]["targets"][0], "ground_ring.start_deg")
+        corridor = by_code["exit-corridor"]
+        self.assertAlmostEqual(corridor["value_deg"], 30.0)
+        self.assertAlmostEqual(corridor["limit_deg"], math.degrees(math.asin(0.6602 / 1.11125)))
+        drawn = review["geometry"]
+        self.assertEqual(len(objects(drawn, type="via", net="ground", diameter=0.66)), 11)
+        self.assertTrue(objects(drawn, purpose="exit-corridor"))
+        with self.assertRaisesRegex(rf.RFError, "ground via lands overlap"):
+            rf.generate_payload(recipe)
+        with self.assertRaisesRegex(rf.RFError, "ground via lands overlap"):
+            rf.make_artifact(recipe, "reviewed", review=review)
+        ground["diameter"] = 0.36
+        review = rf.review_draft(recipe)
+        self.assertEqual(review["findings"], [])
+        self.assertEqual(review["geometry"]["objects"], review["payload"]["objects"])
+        self.assertEqual(review["warnings"][0]["code"], "annular-ring")
+        self.assertEqual(review["warnings"][0]["hole_type"], "drilled")
+        self.assertEqual(review["warnings"][0]["targets"], ("ground_via.diameter", "ground_via.drill"))
+        self.assertEqual(rf.make_artifact(recipe, "reviewed", review=review), rf.make_artifact(recipe, "reviewed"))
+
+    def test_draft_keeps_drawable_shapes_when_fields_are_missing(self):
+        recipe = rf.default_recipe(smd_part())
+        params = recipe["parameters"]
+        params["signal_via"]["drill"] = None
+        params["ground_via"]["diameter"] = None
+        params["antipads"]["mount"] = None
+        params["ground_pour_gap"] = None
+        review = rf.review_draft(recipe)
+        self.assertIsNone(review["payload"])
+        targets = {target for finding in review["findings"] for target in finding["targets"]}
+        self.assertEqual(targets, {"signal_via.drill", "ground_via.diameter", "antipads.mount", "ground_pour_gap"})
+        drawn = review["geometry"]
+        self.assertEqual(drawn["ring_pitch"], 30)
+        self.assertEqual(drawn["ring_pitch"], rf.arc_pitch(30, 330, 11))
+        self.assertIsNone(drawn["channel_width"])
+        self.assertEqual(len(objects(drawn, type="via", net="signal", drill=None)), 2)
+        self.assertTrue(objects(drawn, type="via", net="ground", diameter=None))
+        self.assertEqual([obj["layers"] for obj in objects(drawn, purpose="antipad")], [[2], [3]])
+        self.assertTrue(objects(drawn, type="track"))
+        self.assertFalse(objects(drawn, purpose="exit-corridor"))
+        self.assertFalse(objects(drawn, purpose="ground-disc"))
+
+    def test_draft_layer_rows_follow_physical_roles_and_inheritance(self):
+        part = {**smd_part(), "side": "back"}
+        recipe = rf.default_recipe(part, copper_layer_count=6, signal_layer=3)
+        params = recipe["parameters"]
+        params["signal_pads"].update(inner=0.5, overrides=[{"layer": 4, "diameter": None}])
+        params["antipads"]["overrides"] = [{"layer": 4, "diameter": 1.2}]
+        params["clock_deg"] = 27.0
+        review = rf.review_draft(recipe)
+        self.assertEqual(review["findings"], [])
+        self.assertEqual(rf.override_layers(part, 6, 3), (4, 5))
+        rows = {row["layer"]: row for row in review["geometry"]["layers"]}
+        self.assertEqual((rows[5]["tuned"], rows[4]["tuned"]), (0.5, None))
+        self.assertEqual((rows[5]["antipad"], rows[4]["antipad"]), (1.0922, 1.2))
+        self.assertEqual(rows[5]["tuned_target"], "signal_pads.overrides.5")
+        self.assertEqual(rows[3]["antipad_target"], "antipads.exit")
+        self.assertEqual(rows[6]["tuned_target"], "signal_pads.mount")
+        self.assertEqual(rows[2]["base"], 2 * 1.11125 + 0.254)
+        self.assertIsNone(rows[2]["tuned_target"])
+        self.assertIsNone(rows[1]["antipad_target"])
+        artifact = rf.make_artifact(recipe, "historical-clock")
+        self.assertEqual(rf.validate_artifact(artifact, reopen=True)["payload"]["default_clock_deg"], 27.0)
+        self.assertEqual(artifact["payload"]["anchors"]["exit_direction_deg"], 0)
+
     def test_omission_never_shrinks_base_or_via(self):
         recipe = self.recipe()
         recipe["parameters"]["signal_pads"].update(exit=None, inner=None)
@@ -558,22 +631,17 @@ class RFRecipeTests(unittest.TestCase):
         recipe["parameters"]["ground_via"].update(via_type="microvia", construction="stacked",
                                                   diameter=0.55, drill=0.3)
         self.assertEqual(rings(recipe), [])
-        # The footprint's through-hole land: 0.508 on a 0.381 hole is 0.0635 mm.
+        # The transition check excludes the footprint's existing annulus.
         recipe = self.pth_recipe()
-        self.assertEqual(rf.recipe_warnings(recipe), [
-            {"code": "annular-ring", "subject": "footprint signal land", "value_mm": 0.0635,
-             "limit_mm": 0.127,
-             "message": "footprint signal land: annular ring 0.0635 mm is under the 0.127 mm "
-                        "(5 mil) limit for a mechanically drilled hole"}])
+        self.assertEqual(rf.recipe_warnings(recipe), [])
         # Tuning discs around the barrel, on a land layer (the L3 exit) and
         # on an inner layer with no connection (L2), use the drilled limit.
         recipe["parameters"]["signal_pads"].update(inner=0.5, exit=0.6)
-        self.assertEqual(rings(recipe), [("footprint signal land", 0.0635, 0.127),
-                                         ("signal copper L2", 0.0595, 0.127),
+        self.assertEqual(rings(recipe), [("signal copper L2", 0.0595, 0.127),
                                          ("signal copper L3", 0.1095, 0.127)])
         recipe["parameters"]["signal_pads"].update(inner=0.635, exit=0.7)
         recipe["parameters"]["antipads"].update(mount=1.2, exit=1.2)
-        self.assertEqual(rings(recipe), [("footprint signal land", 0.0635, 0.127)])
+        self.assertEqual(rings(recipe), [])
         recipe["dependencies"]["base_part"]["signal_land"] = 0.635
         self.assertEqual(rf.recipe_warnings(recipe), [])
         # Warnings never change the payload or block publication; blocks still raise.
@@ -609,8 +677,7 @@ class RFRecipeTests(unittest.TestCase):
             self.assertEqual(corridor["points"][2], [1.11125, 0.3302])
             # A 10 mil pad on a 5 mil drill is exactly the 2.5 mil microvia
             # limit, so the defaults themselves raise no warning.
-            self.assertEqual([w["subject"] for w in review["warnings"]],
-                             ["footprint signal land"] if part["mount"] == "PTH" else [])
+            self.assertEqual(review["warnings"], [])
             self.assertEqual(review["payload"]["anchors"]["handoff"], [1.11125, 0])
             # The same pattern also validates as a staggered ring.
             params["ground_via"]["construction"] = "staggered"
@@ -902,6 +969,46 @@ class RFNativeTests(unittest.TestCase):
               (layer "F.Cu") {footprint_options} {" ".join(pads)})''')
         return path
 
+    def choose(self, control, value):
+        import wx
+
+        self.assertTrue(control.SetStringSelection(value))
+        self.send_control_event(control, wx.EVT_CHOICE)
+
+    @staticmethod
+    def send_control_event(control, binder):
+        import wx
+
+        event = wx.CommandEvent(binder.typeId, control.GetId())
+        event.SetEventObject(control)
+        control.GetEventHandler().ProcessEvent(event)
+
+    @staticmethod
+    def edit_layer_cell(table, layer, column, text):
+        row = layer - 1
+        table.on_layer(layer)
+        table.edit_cell(row, column)
+        editor = table.GetCellEditor(row, column)
+        try:
+            editor.GetControl().SetValue(text)
+            table.SaveEditControlValue()
+            table.DisableCellEditControl()
+        finally:
+            editor.DecRef()
+
+    def click_checklist_finding(self, dialog, phrase, status):
+        import wx
+
+        checklist = dialog.checklist
+        index = next((index for index, line in enumerate(checklist.lines)
+                      if phrase in line.label and line.status == status), None)
+        self.assertIsNotNone(index, checklist.lines)
+        row = sum(1 + bool(line.detail) for line in checklist.lines[:index])
+        event = wx.MouseEvent(wx.EVT_LEFT_UP.typeId)
+        event.SetPosition((4, row * checklist.row_height() + checklist.row_height() // 2))
+        event.SetEventObject(checklist)
+        checklist.GetEventHandler().ProcessEvent(event)
+
     def test_native_plated_signal_and_annular_ground_pad_roundtrip(self):
         from gppo_rf_transition.native import read_base_part
         with tempfile.TemporaryDirectory() as temporary:
@@ -1047,37 +1154,81 @@ class RFNativeTests(unittest.TestCase):
             self.assertEqual([o["layer"] for o in objects(payload, purpose="signal-overlay")], [3])
 
     @unittest.skipUnless(os.environ.get("DISPLAY"), "native wx preview requires a display")
-    def test_native_recipe_editor_preview_and_validation(self):
+    def test_native_transition_live_preview_and_findings(self):
         import wx
+        from gppo_rf_transition.kicad_ui.status import CAUTION, MISSING
         from gppo_rf_transition.plugin import RFDesignerDialog
 
         app = wx.GetApp() or wx.App(False)
-        dialog = RFDesignerDialog()
-        editor = dialog.recipe_editor
-        try:
-            dialog.Show()
-            app.Yield()
-            self.assertFalse(dialog.save_button.IsEnabled())
-            self.assertFalse(editor.IsEnabled())
-            dialog.replace_draft("launch-L3")
-            dialog.show_step(3)
-            editor.set_recipe(wide_ring(rf.default_recipe(smd_part())))
-            dialog.validate_preview()
-            app.Yield()
-            self.assertTrue(dialog.save_button.IsEnabled(), editor.report.GetValue())
-            self.assertTrue(editor.preview.payload)
-            self.assertIn("1 warnings", editor.report.GetValue())
-            self.assertIn("WARNING · ground disc: the ground ring does not land", editor.report.GetValue())
-            self.assertEqual(dialog.candidate["name"], "launch-L3")
-            editor.editor.SetValue("{}")
-            self.assertFalse(dialog.save_button.IsEnabled())
-            self.assertIsNone(editor.preview.payload)
-            dialog.validate_preview()
-            self.assertIn("BLOCKED", editor.report.GetValue())
+        with tempfile.TemporaryDirectory() as temporary:
+            library = Path(temporary)
+            config = wx.FileConfig(localFilename=str(library / "config"), style=wx.CONFIG_USE_LOCAL_FILE)
+            config.Write("library_folder", str(library))
+            source = rf.save_artifact(library, rf.make_artifact(rf.default_recipe(smd_part()), "live"))
+            dialog = RFDesignerDialog(config=config, connector_catalog=lambda: [])
+            editor = dialog.recipe_editor
+            try:
+                dialog.Show()
+                app.Yield()
+                self.assertFalse(dialog.save_button.IsEnabled())
+                self.assertFalse(editor.IsEnabled())
+                dialog.open_transition(source)
+                dialog.show_step(3)
+                app.Yield()
+                self.assertEqual([editor.pages.GetPageText(i) for i in range(editor.pages.GetPageCount())],
+                                 ["Signal vias", "Ground vias", "Signal exit", "Layers"])
+                self.assertEqual(editor.pages.GetSelection(), 0)
+                self.assertTrue(editor.fields["signal_via.drill"].IsEnabled())
+                self.assertEqual(editor.preview.geometry["objects"], dialog.candidate["payload"]["objects"])
 
-        finally:
-            dialog.Destroy()
-            app.Yield()
+                editor.pages.SetSelection(1)
+                self.choose(editor.fields["ground_via.via_type"], "Through")
+                diameter = editor.fields["ground_via.diameter"]
+                diameter.SetFocus()
+                diameter.SetValue("0.66 mm")
+                app.Yield()
+                self.assertFalse(dialog.save_button.IsEnabled())
+                self.assertIsNone(dialog.candidate)
+                self.assertEqual(editor.pages.GetSelection(), 1)
+                self.assertIs(wx.Window.FindFocus(), diameter)
+                self.assertEqual(diameter.GetValue(), "0.66 mm")
+                preview = editor.preview.geometry
+                self.assertTrue(objects(preview, type="track"))
+                self.assertEqual({via["diameter"] for via in objects(preview, type="via", net="ground")}, {0.66})
+                count = editor.fields["ground_ring.count"]
+                start = editor.fields["ground_ring.start_deg"]
+                end = editor.fields["ground_ring.end_deg"]
+                self.assertIn("lands overlap", count.GetToolTipText())
+                for angle in (start, end):
+                    self.assertIn("exit corridor", angle.GetToolTipText())
+                self.click_checklist_finding(dialog, "lands overlap", MISSING)
+                self.assertIs(dialog.spotlight.target, count)
+                self.click_checklist_finding(dialog, "Exit channel", MISSING)
+                self.assertIs(dialog.spotlight.target, start)
+
+                # Recovery can leave warnings on independently editable fields.
+                diameter.SetValue("0.36 mm")
+                editor.fields["ground_via.drill"].SetValue("0.2 mm")
+                editor.pages.SetSelection(0)
+                editor.fields["signal_via.drill"].SetValue("0.18 mm")
+                self.assertTrue(dialog.save_button.IsEnabled(), dialog.checklist.lines)
+                self.assertTrue(all(not control.GetToolTipText() for control in (count, start, end)))
+                self.assertEqual({warning["subject"] for warning in dialog.review["warnings"]},
+                                 {"signal via", "ground via"})
+                warning_targets = {}
+                for _ in range(2):
+                    self.click_checklist_finding(dialog, "Annular rings", CAUTION)
+                    warning_targets[editor.pages.GetSelection()] = dialog.spotlight.target
+                self.assertEqual(warning_targets, {0: editor.fields["signal_via.diameter"], 1: diameter})
+                with patch.object(dialog, "confirm_replace", return_value=True):
+                    self.assertTrue(dialog.save_transition())
+                saved = rf.load_artifact(source, reopen=True)
+                self.assertEqual(saved["recipe"]["parameters"]["ground_via"],
+                                 {"via_type": "through", "construction": None, "drill": 0.2, "diameter": 0.36})
+                self.assertFalse(dialog.save_button.IsEnabled())
+            finally:
+                dialog.Destroy()
+                app.Yield()
 
     @unittest.skipUnless(os.environ.get("DISPLAY"), "native wx connector requires a display")
     def test_native_connector_selection_pinout_and_findings(self):
@@ -1110,12 +1261,6 @@ class RFNativeTests(unittest.TestCase):
             connector = dialog.connector
             editor = dialog.recipe_editor
 
-            def choose(control, value):
-                self.assertTrue(control.SetStringSelection(value))
-                event = wx.CommandEvent(wx.EVT_CHOICE.typeId, control.GetId())
-                event.SetEventObject(control)
-                control.GetEventHandler().ProcessEvent(event)
-
             try:
                 dialog.Show()
                 dialog.replace_draft("launch-L3")
@@ -1131,8 +1276,8 @@ class RFNativeTests(unittest.TestCase):
                 # Each filter narrows the browser, and the native row selection applies.
                 name_filter = connector.table.filters["name"]
                 name_filter.SetValue("NUMBERED")
-                choose(connector.table.filters["library"], "Approved alias")
-                choose(connector.table.filters["pin_type"], "SMD")
+                self.choose(connector.table.filters["library"], "Approved alias")
+                self.choose(connector.table.filters["pin_type"], "SMD")
                 self.assertEqual(connector.table.results.GetItemCount(), 1)
                 connector.table.results.Select(0)
                 app.Yield()
@@ -1156,34 +1301,45 @@ class RFNativeTests(unittest.TestCase):
                 self.assertEqual(connector.notebook.GetSelection(), 1)
                 self.assertIs(dialog.spotlight.target, connector.signal_pad)
                 self.assertTrue(connector.pad_markers["signal"].error)
-                choose(connector.signal_pad, "S")
+                self.choose(connector.signal_pad, "S")
                 self.assertEqual(connector.pinout_values, ("S", "2"))
                 self.assertEqual(dialog.checklist.lines[1].label, "Ground pad 2 missing")
                 self.assertEqual(connector.notebook.GetSelection(), 1)
                 dialog.go_to_finding(1, dialog.checklist.lines[1])
                 self.assertIs(dialog.spotlight.target, connector.ground_pad)
-                choose(connector.ground_pad, "G")
+                self.choose(connector.ground_pad, "G")
                 self.assertFalse(connector.pad_markers["ground"].error)
                 self.assertEqual(dialog.checklist.lines[1].status, DONE)
-                self.assertTrue(dialog.save_button.IsEnabled(), dialog.validation_error)
+                self.assertTrue(dialog.save_button.IsEnabled(), dialog.review["findings"])
                 self.assertEqual(dialog.candidate["compatibility"]["part_id"], "Approved alias:renumbered")
                 self.assertEqual(dialog.candidate["payload"]["pin_roles"], {"signal": "S", "ground": "G"})
                 self.assertEqual(connector.notebook.GetSelection(), 1)
 
-                params = json.loads(editor.editor.GetValue())
-                params["signal_pads"]["overrides"] = [{"layer": 2, "diameter": 0.5}]
-                editor.editor.SetValue(json.dumps(params))
+                dialog.show_step(3)
+                editor.pages.SetSelection(3)
+                self.edit_layer_cell(editor.layer_table, 2, 2, "0.5 mm")
+                override = [{"layer": 2, "diameter": 0.5}]
+                self.assertEqual(editor.draft_parameters()["signal_pads"]["overrides"], override)
                 dialog.show_step(2)
                 app.Yield()
                 self.assertTrue(dialog.layers.mount_side.IsShownOnScreen())
-                self.assertFalse(editor.editor.IsShownOnScreen())
-                choose(dialog.layers.mount_side, "Back")
+                self.assertFalse(editor.IsShownOnScreen())
+                self.choose(dialog.layers.mount_side, "Back")
                 self.assertEqual(dialog.step_list.statuses[1], DONE)
-                self.assertFalse(dialog.save_button.IsEnabled())
-                self.assertIn("ineligible for this transition", str(dialog.validation_error))
-                self.assertEqual(json.loads(editor.editor.GetValue()), params)
+                payload = dialog.candidate["payload"]
+                self.assertEqual(payload["layer_roles"], {"mount": 4, "signal": 3})
+                self.assertEqual(objects(payload, purpose="ground-disc")[0]["layer"], 2)
+                self.assertEqual([via["layers"] for via in objects(payload, type="via", net="signal")],
+                                 [[3, 4]])
+                self.assertEqual(editor.draft_parameters()["signal_pads"]["overrides"], [])
                 dialog.show_step(3)
                 self.assertFalse(dialog.layers.mount_side.IsShownOnScreen())
+                editor.pages.SetSelection(3)
+                self.assertTrue(editor.layer_table.IsReadOnly(1, 2))
+                self.assertTrue(editor.layer_table.IsReadOnly(1, 3))
+                dialog.show_step(2)
+                self.choose(dialog.layers.mount_side, "Front")
+                self.assertEqual(editor.draft_parameters()["signal_pads"]["overrides"], override)
 
                 # Opening restores the pinned identity through the library nickname and exact bytes.
                 pinned = rf.make_artifact(rf.default_recipe(read_base_part(pth, approved=True)), "saved")
@@ -1196,14 +1352,14 @@ class RFNativeTests(unittest.TestCase):
                 self.assertEqual(dialog.checklist.lines[1].status, DONE)
                 self.assertEqual(dialog.checklist.lines[1].count, "default")
                 name_filter.SetValue("")
-                choose(connector.table.filters["library"], "All libraries")
-                choose(connector.table.filters["pin_type"], "All pin types")
+                self.choose(connector.table.filters["library"], "All libraries")
+                self.choose(connector.table.filters["pin_type"], "All pin types")
                 self.assertEqual(connector.table.selected_key, pinned["compatibility"]["part_id"])
 
                 # Only Layers shows Mount side, and Save/Open restores the selected mount face.
                 dialog.show_step(2)
                 self.assertEqual(dialog.layers.mount_side.GetStringSelection(), "Front")
-                choose(dialog.layers.mount_side, "Back")
+                self.choose(dialog.layers.mount_side, "Back")
                 self.assertEqual(dialog.candidate["compatibility"]["side"], "back")
                 with patch.object(dialog, "confirm_replace", return_value=True):
                     self.assertTrue(dialog.save_transition())
@@ -1227,15 +1383,16 @@ class RFNativeTests(unittest.TestCase):
                 self.assertEqual(connector.pinout_values, ("1", "2"))
                 self.assertFalse(dialog.save_button.IsEnabled())
                 dialog.show_step(3)
-                self.assertEqual(dialog.checklist.lines[0].label, "Review source geometry")
-                self.assertIn("ground pad zone connection must be solid", editor.report.GetValue())
+                self.assertTrue(any("ground pad zone connection must be solid" in issue["message"]
+                                    for issue in dialog.review["findings"]))
+                self.assertTrue(any(line.status == MISSING for line in dialog.checklist.lines))
 
                 dialog.show_step(1)
-                before = editor.editor.GetValue()
+                trace_width = editor.fields["trace_width"]
+                before = trace_width.GetValue()
                 connector.select_source("Other:standard-smd")
                 self.assertIsNone(connector.geometry_error)
-                self.assertEqual(editor.editor.GetValue(), before)
-                self.assertFalse(dialog.save_button.IsEnabled())
+                self.assertEqual(trace_width.GetValue(), before)
                 dialog.go_to_finding(1, dialog.checklist.lines[1])
                 self.assertIs(dialog.spotlight.target, connector.signal_pad)
             finally:
@@ -1257,13 +1414,7 @@ class RFNativeTests(unittest.TestCase):
             recipe["parameters"]["clock_deg"] = 12.0
             source = rf.save_artifact(library, rf.make_artifact(recipe, "layers"))
             dialog = RFDesignerDialog(config=config, connector_catalog=lambda: [])
-            layers, editor = dialog.layers, dialog.recipe_editor.editor
-
-            def choose(control, value):
-                self.assertTrue(control.SetStringSelection(value))
-                event = wx.CommandEvent(wx.EVT_CHOICE.typeId, control.GetId())
-                event.SetEventObject(control)
-                control.GetEventHandler().ProcessEvent(event)
+            layers, editor = dialog.layers, dialog.recipe_editor
 
             def spin_to(count):
                 control = layers.copper_count
@@ -1295,7 +1446,7 @@ class RFNativeTests(unittest.TestCase):
 
                 # An unfinished first digit does not commit a resize or discard the exit.
                 type_count("3", wx.EVT_TEXT.typeId)
-                self.assertEqual(json.loads(editor.GetValue())["copper_layer_count"], 10)
+                self.assertEqual(dialog.parameters["copper_layer_count"], 10)
                 self.assertEqual(layers.exit_layer, 5)
                 type_count("30", wx.EVT_TEXT_ENTER.typeId)
                 self.assertEqual(layers.copper_layer_count, 30)
@@ -1307,11 +1458,11 @@ class RFNativeTests(unittest.TestCase):
 
                 spin_to(9)
                 self.assertEqual(layers.exit_layer, 5)
-                choose(layers.mount_side, "Back")
+                self.choose(layers.mount_side, "Back")
                 spin_to(4)
                 self.assertEqual(layers.signal_exit.GetStringSelection(), "Select layer")
                 self.assertEqual(layers.signal_exit.GetItems(), ["Select layer", "L2", "L3"])
-                self.assertIsNone(json.loads(editor.GetValue())["signal_layer"])
+                self.assertIsNone(dialog.parameters["signal_layer"])
                 self.assertEqual((layers.cross_section.count, layers.cross_section.exit_layer,
                                   layers.cross_section.side), (4, None, "back"))
                 self.assertEqual([line.status for line in dialog.checklist.lines], [DONE, MISSING])
@@ -1322,15 +1473,16 @@ class RFNativeTests(unittest.TestCase):
 
                 spin_to(8)
                 self.assertIsNone(layers.exit_layer)
-                choose(layers.signal_exit, "L4")
+                self.choose(layers.signal_exit, "L4")
                 self.assertEqual(layers.signal_exit.GetItems(), [f"L{n}" for n in range(2, 8)])
                 self.assertEqual(dialog.candidate["payload"]["layer_roles"], {"mount": 8, "signal": 4})
-                self.assertEqual(json.loads(editor.GetValue())["clock_deg"], 12.0)
                 with patch.object(dialog, "confirm_replace", return_value=True):
                     self.assertTrue(dialog.save_transition())
                 saved = rf.load_artifact(source, reopen=True)
                 self.assertEqual(saved["recipe"]["parameters"]["copper_layer_count"], 8)
                 self.assertEqual(saved["recipe"]["parameters"]["signal_layer"], 4)
+                self.assertEqual(saved["recipe"]["parameters"]["clock_deg"], 0)
+                self.assertEqual(saved["payload"]["default_clock_deg"], 0)
                 self.assertEqual(saved["compatibility"]["side"], "back")
                 other = rf.save_artifact(library, rf.make_artifact(recipe, "other"))
                 dialog.open_transition(other)
@@ -1341,25 +1493,153 @@ class RFNativeTests(unittest.TestCase):
                 self.assertEqual(layers.mount_side.GetStringSelection(), "Back")
 
                 dialog.show_step(3)
-                params = json.loads(editor.GetValue())
-                params.update(copper_layer_count=6, signal_layer=3, clock_deg=20.0)
-                editor.SetValue(json.dumps(params))
-                dialog.show_step(2)
-                self.assertEqual(layers.copper_count.GetValue(), 6)
-                self.assertEqual(layers.signal_exit.GetStringSelection(), "L3")
-                self.assertEqual(dialog.candidate["recipe"]["parameters"]["clock_deg"], 20.0)
-
-                dialog.show_step(3)
-                malformed = '{"copper_layer_count":'
-                editor.SetValue(malformed)
-                dialog.show_step(2)
-                self.assertEqual(editor.GetValue(), malformed)
-                self.assertFalse(layers.copper_count.IsEnabled())
+                editor.pages.SetSelection(2)
+                trace_width = editor.fields["trace_width"]
+                trace_width.SetValue("0.2m")
                 self.assertFalse(dialog.save_button.IsEnabled())
-                self.assertEqual(dialog.checklist.lines[0].label, "Review recipe JSON")
-                dialog.go_to_finding(0, dialog.checklist.lines[0])
-                self.assertEqual(dialog.current_step, 3)
-                self.assertIs(dialog.spotlight.target, editor)
+                self.assertTrue(objects(editor.preview.geometry, type="via", net="ground"))
+                self.assertFalse(objects(editor.preview.geometry, type="track"))
+                dialog.show_step(2)
+                self.assertTrue(layers.copper_count.IsEnabled())
+                spin_to(6)
+                self.assertEqual(layers.exit_layer, 4)
+                self.assertEqual(trace_width.GetValue(), "0.2m")
+                self.assertFalse(dialog.save_button.IsEnabled())
+                dialog.show_step(3)
+                self.assertTrue(any("Trace width" in issue["message"] for issue in dialog.review["findings"]))
+                self.click_checklist_finding(dialog, "Exit channel", MISSING)
+                self.assertEqual(editor.pages.GetSelection(), 2)
+                self.assertIs(dialog.spotlight.target, trace_width)
+                self.assertEqual(trace_width.GetValue(), "0.2m")
+                trace_width.SetValue("0.24 mm")
+                self.assertTrue(dialog.save_button.IsEnabled(), dialog.checklist.lines)
+                self.assertEqual(dialog.candidate["recipe"]["parameters"]["trace_width"], 0.24)
+                self.assertEqual(dialog.candidate["recipe"]["parameters"]["copper_layer_count"], 6)
+            finally:
+                dialog.Destroy()
+                app.Yield()
+
+    @unittest.skipUnless(os.environ.get("DISPLAY"), "native wx Transition table requires a display")
+    def test_native_transition_table_display_units_and_exact_save(self):
+        import wx
+        from gppo_rf_transition.plugin import RFDesignerDialog
+
+        app = wx.GetApp() or wx.App(False)
+        with tempfile.TemporaryDirectory() as temporary:
+            library = Path(temporary)
+            config = wx.FileConfig(localFilename=str(library / "config"), style=wx.CONFIG_USE_LOCAL_FILE)
+            config.Write("library_folder", str(library))
+            recipe = rf.default_recipe({**pth_part(), "side": "back"}, 30, 16)
+            params = recipe["parameters"]
+            params["clock_deg"] = 12.0
+            params["signal_pads"].update(inner=0.643211123, overrides=[{"layer": 3, "diameter": 0.66}])
+            params["antipads"]["overrides"] = [{"layer": 5, "diameter": 1.14}]
+            source = rf.save_artifact(library, rf.make_artifact(recipe, "exact"))
+            before_bytes = source.read_bytes()
+            before_timestamp = source.stat().st_mtime_ns
+            dialog = RFDesignerDialog(config=config, connector_catalog=lambda: [])
+            editor = dialog.recipe_editor
+            preview, table = editor.preview, editor.layer_table
+            try:
+                dialog.SetSize((1280, 800))
+                dialog.Show()
+                dialog.open_transition(source)
+                dialog.show_step(3)
+                app.Yield()
+                self.assertEqual(tuple(dialog.GetSize()), (1280, 800))
+                editor.pages.SetSelection(3)
+                app.Yield()
+                dialog.SetSize((980, 640))
+                app.Yield()
+                self.assertEqual(tuple(dialog.GetSize()), (980, 640))
+                self.assertFalse(editor.fields["signal_via.drill"].IsEnabled())
+                self.assertFalse(editor.fields["signal_via.diameter"].IsEnabled())
+                self.assertTrue(preview.flat.GetValue())
+                self.assertEqual(dialog.candidate["payload"]["layer_roles"], {"mount": 30, "signal": 16})
+                before_parameters = dialog.parameters
+                before_geometry = deepcopy(preview.geometry)
+                for tab in range(editor.pages.GetPageCount()):
+                    with self.subTest(compact_tab=editor.pages.GetPageText(tab)):
+                        editor.pages.SetSelection(tab)
+                        app.Yield()
+                        client = wx.Rect(dialog.ClientToScreen((0, 0)), dialog.GetClientSize())
+                        viewport = client.Intersect(dialog.pages[3].GetScreenRect())
+                        self.assertLessEqual(preview.GetScreenRect().Right, viewport.Right)
+                        for canvas in (preview.plan, preview.section):
+                            self.assertTrue(canvas.IsShownOnScreen())
+                            self.assertTrue(viewport.Contains(canvas.GetScreenRect()),
+                                            (viewport, canvas.GetScreenRect()))
+                editor.pages.SetSelection(1)
+                original_pitch = editor.pitch.GetLabel()
+                self.assertEqual(original_pitch, "30°")
+                editor.pages.SetSelection(2)
+                self.assertEqual(editor.channel_width.GetLabel(), "26 mil")
+                editor.pages.SetSelection(3)
+                app.Yield()
+                self.assertEqual(table.GetNumberRows(), 30)
+                self.assertEqual(table.GetCellValue(0, 0), "L1")
+                self.assertEqual(table.GetCellValue(0, 2), "Use base")
+                self.assertEqual(table.GetCellValue(29, 0), "L30")
+                header_y = table.GetGridColLabelWindow().GetScreenPosition().y
+                plan_y = preview.plan.GetScreenPosition().y
+                section_y = preview.section.GetScreenPosition().y
+                table.MakeCellVisible(29, 0)
+                app.Yield()
+                self.assertGreater(table.GetViewStart()[1], 0)
+                self.assertEqual(table.GetGridColLabelWindow().GetScreenPosition().y, header_y)
+                self.assertEqual(preview.plan.GetScreenPosition().y, plan_y)
+                self.assertEqual(preview.section.GetScreenPosition().y, section_y)
+
+                self.choose(preview.layer_choice, "L30")
+                self.assertEqual(table.selected_layer, 30)
+                self.send_control_event(preview.layer_up, wx.EVT_BUTTON)
+                self.assertEqual(preview.layer, 29)
+                self.assertEqual(table.selected_layer, 29)
+                self.send_control_event(preview.layer_down, wx.EVT_BUTTON)
+                self.assertEqual(preview.layer, 30)
+                table.SetGridCursor(2, 0)
+                app.Yield()
+                self.assertEqual(preview.layer, 3)
+                self.assertEqual(preview.layer_choice.GetStringSelection(), "L3")
+                preview.dimensions.SetValue(not preview.dimensions.GetValue())
+                self.send_control_event(preview.dimensions, wx.EVT_CHECKBOX)
+                preview.realistic.SetValue(True)
+                self.send_control_event(preview.realistic, wx.EVT_RADIOBUTTON)
+                self.assertFalse(preview.flat.GetValue())
+                for _ in range(3):
+                    dialog.unit_button.press()
+                    self.assertTrue(editor.channel_width.GetLabel().endswith(dialog.unit_button.unit))
+                    self.assertEqual(editor.pitch.GetLabel(), original_pitch)
+                    self.assertEqual(dialog.parameters, before_parameters)
+                    self.assertFalse(dialog.modified)
+                self.assertEqual(preview.geometry, before_geometry)
+                self.assertEqual(dialog.identity_values[1].GetLabel(), "Saved")
+                self.assertFalse(dialog.save_transition())
+                self.assertEqual(source.read_bytes(), before_bytes)
+                self.assertEqual(source.stat().st_mtime_ns, before_timestamp)
+
+                # The table changes one physical layer while keeping inherited and explicit values elsewhere.
+                self.edit_layer_cell(table, 2, 2, "0.654321987 mm")
+                tuned = editor.draft_parameters()["signal_pads"]
+                self.assertEqual(tuned["inner"], 0.643211123)
+                self.assertEqual({entry["layer"]: entry["diameter"] for entry in tuned["overrides"]},
+                                 {2: 0.654321987, 3: 0.66})
+                self.assertEqual(editor.draft_parameters()["antipads"], params["antipads"])
+                editor.pages.SetSelection(2)
+                editor.fields["trace_width"].SetValue("0.25987654321 mm")
+                dialog.unit_button.press()
+                self.assertTrue(dialog.save_button.IsEnabled(), dialog.checklist.lines)
+                self.assertEqual(dialog.identity_values[1].GetLabel(), "Modified")
+                with patch.object(dialog, "confirm_replace", return_value=True):
+                    self.assertTrue(dialog.save_transition())
+                dialog.open_transition(source)
+                saved = rf.load_artifact(source, reopen=True)
+                self.assertEqual(saved["recipe"]["parameters"]["signal_pads"], tuned)
+                self.assertEqual(saved["recipe"]["parameters"]["antipads"], params["antipads"])
+                self.assertEqual(saved["recipe"]["parameters"]["trace_width"], 0.25987654321)
+                self.assertEqual(saved["recipe"]["parameters"]["clock_deg"], 0)
+                self.assertEqual(dialog.parameters, saved["recipe"]["parameters"])
+                self.assertFalse(dialog.save_button.IsEnabled())
             finally:
                 dialog.Destroy()
                 app.Yield()
@@ -1402,10 +1682,13 @@ class RFNativeTests(unittest.TestCase):
                 self.assertNotEqual(dialog.table.results.GetItemFont(1).GetWeight(), wx.FONTWEIGHT_BOLD)
 
                 editor = dialog.recipe_editor
-                params = json.loads(editor.editor.GetValue())
-                params["clock_deg"] = 20
-                editor.editor.SetValue(json.dumps(params))
+                dialog.show_step(3)
+                editor.pages.SetSelection(2)
+                trace_width = editor.fields["trace_width"]
+                trace_width.SetValue("0.28 mm")
+                params = dialog.parameters
                 self.assertEqual(dialog.identity_values[1].GetLabel(), "Modified")
+                dialog.show_step(0)
                 name_filter = dialog.table.filters["name"]
                 side_filter = dialog.table.filters["side"]
                 side_filter.SetStringSelection("Back")
@@ -1415,7 +1698,7 @@ class RFNativeTests(unittest.TestCase):
                 self.assertFalse(dialog.open_button.IsEnabled())
                 self.assertFalse(dialog.duplicate_button.IsEnabled())
                 self.assertEqual(dialog.active_path, first)
-                self.assertEqual(json.loads(editor.editor.GetValue()), params)
+                self.assertEqual(dialog.parameters, params)
                 name_filter.SetValue("OND")
                 self.assertEqual(dialog.table.results.GetItemCount(), 1)
                 dialog.table.results.Select(0)
@@ -1426,7 +1709,7 @@ class RFNativeTests(unittest.TestCase):
                 with patch.object(dialog, "can_leave_draft", return_value=False):
                     dialog.open_transition(second)
                 self.assertEqual(dialog.active_path, first)
-                self.assertEqual(json.loads(editor.editor.GetValue()), params)
+                self.assertEqual(dialog.parameters, params)
 
                 # A duplicate reads from the selected saved file, independent of the active draft.
                 with (patch.object(dialog, "can_leave_draft", return_value=True),
@@ -1450,6 +1733,7 @@ class RFNativeTests(unittest.TestCase):
                 self.assertFalse(dialog.save_button.IsEnabled())
                 self.assertNotIn(rf.artifact_path(library, "new"), dialog.catalog)
                 editor.set_recipe(first_recipe)
+                dialog.connector.set_part(first_recipe["dependencies"]["base_part"])
                 dialog.refresh_draft()
 
                 bad_location = root / "existing-file"
@@ -1481,9 +1765,10 @@ class RFNativeTests(unittest.TestCase):
                 timestamp = active.stat().st_mtime_ns
                 self.assertFalse(dialog.save_transition())
                 self.assertEqual(active.stat().st_mtime_ns, timestamp)
-                params = json.loads(editor.editor.GetValue())
-                params["clock_deg"] = 15
-                editor.editor.SetValue(json.dumps(params))
+                dialog.show_step(3)
+                editor.pages.SetSelection(2)
+                trace_width.SetValue("0.27 mm")
+                params = dialog.parameters
                 with patch.object(dialog, "confirm_replace", return_value=False):
                     self.assertFalse(dialog.save_transition())
                 self.assertEqual(active.read_bytes(), before)
