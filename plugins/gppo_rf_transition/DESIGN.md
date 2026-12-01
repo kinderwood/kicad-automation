@@ -82,7 +82,8 @@ Status. Give the name the strongest emphasis and the state the next strongest.
    Base copper is a readout of the footprint or generated copper on that layer
    before signal tuning. **Use base** keeps that feature as drawn. A numeric
    entry specifies the finished signal copper diameter on that layer. The ground via pad diameter comes from the
-   ground via stack. Keep the tabbed editor on the left. On the right, place the plan
+   ground via stack. Enclose the tabbed editor in a native static box labeled
+   **Transition definition** on the left. On the right, place the plan
    above the cross-section inside one native static box labeled **Transition
    preview**. Follow Workflow’s **Define RF gangs** step for the group border,
    8 px inset and 8 px gap between panes. Keep both drawings in place on
