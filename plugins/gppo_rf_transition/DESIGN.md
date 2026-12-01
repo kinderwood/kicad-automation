@@ -96,8 +96,9 @@ Status. Give the name the strongest emphasis and the state the next strongest.
    The cross-section shows the actual
    via construction, including a PTH stub or a stacked microvia chain and
    its opposing ground disc as applicable. Draw the disc to the outer tangent
-   of the ground via lands. The plan view displays one opaque
-   layer at a time. Offer optional dimensions for via hole and pad, antipad,
+   of the ground via lands. Fit the plan to the transition and show one opaque
+   physical layer at a time. The layer selector, caret buttons and Layers table
+   all select which layer the plan displays. Offer optional dimensions for via hole and pad, antipad,
    signal width, ground gap, channel width, ring diameter, via diameter and
    pad. Use two mutually exclusive radio buttons for the cross-section: **Flat**
    first and selected on opening, then **Realistic**. Both modes show the
@@ -245,7 +246,7 @@ instances and their UUIDs.
   publish files. Saving different content to an existing name without
   explicit overwrite raises `RFExistsError`.
 - `list_library(directory)` sorts rows by name. Each row has `name`,
-  `connector` (part ID), `pin_type` (`through-hole` or `SMD`),
+  `connector` (part ID), `pin_type` (`through-hole` or `SMD`), `side`,
   `copper_layer_count`, `exit_layer`, `last_modified` (filesystem seconds
   since the epoch), `path` and `error`. An unreadable artifact keeps its file
   basename as the name, leaves its transition fields empty and gives the reason

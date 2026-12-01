@@ -15,6 +15,13 @@ appearance changes. The measurement sets the box size within the window's
 existing layout budget. Without guidance measurements, the About box uses
 the available rail height. [Family sizing and review rules](../../docs/plugin-ui.md#size-the-stepped-shell-and-browsing-tables)
 
+## Tabbed editors and previews
+
+Use native notebook tabs with the shell’s `TAB_INSET`. Workflow’s Define RF
+gangs step is the reference for a tabbed editor beside a persistent preview.
+The family guide covers titled view groups and the read-only cells used for
+calculated values beside inputs. [Family interaction rules](../../docs/plugin-ui.md#make-the-interaction-familiar)
+
 ## Tables and filters
 
 Use the common cells, bounded grid sizing and search control for assignment

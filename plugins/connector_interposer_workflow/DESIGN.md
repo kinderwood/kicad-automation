@@ -30,6 +30,9 @@ The Workflow uses the shared stepped shell. [Family UI guide](../../docs/plugin-
 - Connector assignment search fields sit above their tables. The footprint
   picker starts with **Clear assignment**. Size editors for GTK and Windows.
   Commit on Enter, focus departure, unit selection or navigation as applicable.
+- Define RF gangs places the gang list, the selected gang’s tabbed editor and
+  the gang preview in separate labeled groups. Changing editor tabs keeps the
+  preview in place.
 - Placement readouts follow the toolbar’s mm, in or mil setting. Store geometry
   in millimetres and convert at the boundary.
 
@@ -94,7 +97,9 @@ top-to-bottom order. Saved pin roles bind the approved footprint pads and matchi
 symbol pins. The transition uses top-view coordinates on either side and shares
 the connector's position and clock angle. KiCad flips the approved footprint for
 back mounting.
-Placed objects, including the exit trace, are locked. For same-name content
+Placed transition objects are locked. The exit trace and its clearance corridor end at the saved handoff.
+The RF Designer draws the adjoining route to the preview edge. Board routing
+beyond the handoff belongs to the layout designer. For same-name content
 changes, Review shows short hashes beside the transition name. KiCad 10.0.8
 sets via filling through `PCB_VIA.SetFillingMode(FILLING_MODE_FILLED)`.
 KiCad 10.0.0 uses a native template via loaded with `(filling yes)` because
