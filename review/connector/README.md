@@ -9,7 +9,6 @@ Captured in the running RF Transition Designer on KiCad 10.0.8, Linux/GTK.
 | Before choosing a footprint | [View](light/unchosen.png) | [View](dark/unchosen.png) |
 | Connector selection | [View](light/connector.png) | [View](dark/connector.png) |
 | Default Pinout | [View](light/pinout.png) | [View](dark/pinout.png) |
-| Back mount on Layers (interim JSON editor) | [View](light/back.png) | [View](dark/back.png) |
 | Missing signal pad | [View](light/missing.png) | [View](dark/missing.png) |
 | After clicking the finding | [View](light/pinout-finding.png) | [View](dark/pinout-finding.png) |
 | Corrected signal pad | [View](light/corrected.png) | [View](dark/corrected.png) |

@@ -23,10 +23,12 @@ plugin.
    or project footprint libraries. **Pinout** defaults to signal pad 1 and
    ground pad 2. The checklist shows the mapping result after you choose a
    footprint. Click a failed mapping to open Pinout and choose the intended pad.
-4. On **Layers**, choose **Front** or **Back** for **Mount side**. Enter the
-   recipe parameters in the JSON editor. Choose **Validate / Preview**
-   to inspect the geometry. The editor uses millimetres.
-5. Use toolbar **Save** to write the transition into the library. A new
+4. On **Layers**, choose the mount side, copper layer count and signal exit.
+   The cross-section shows the path from the connector to the exit. L1 is
+   always the top face. If a smaller count excludes the exit, choose a new one.
+5. On **Transition**, enter the remaining recipe parameters in the JSON editor.
+   Choose **Validate / Preview** to inspect the geometry. The editor uses millimetres.
+6. Use toolbar **Save** to write the transition into the library. A new
    transition appears in the list after its first successful save. Confirm
    before replacing different content. An unchanged file keeps its timestamp.
 

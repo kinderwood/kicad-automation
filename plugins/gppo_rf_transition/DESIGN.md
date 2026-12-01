@@ -30,7 +30,7 @@ Status. Give the name the strongest emphasis and the state the next strongest.
    filters. On the Library folder tab, show the full current path beside the
    folder picker. Let long paths wrap. Initially use RF Transitions in the
    user’s Documents folder and remember any folder they choose.
-   Highlight the selected row. Bold every cell in the open transition’s row,
+   Sort rows by transition name. Highlight the selected row. Bold every cell in the open transition’s row,
    including when that row is also selected. Open and Duplicate
    act on the selected saved row. Disable both when selection is empty, including
    after filtering out the selection.
@@ -53,7 +53,8 @@ Status. Give the name the strongest emphasis and the state the next strongest.
    new transition and restore the saved side when reopening one.
    Use an integer spinbox for PCB copper layers, stepping by one within
    the contract range. List only valid physical exits in the Signal exit layer
-   dropdown. Preserve a still-valid exit after a count change. If it falls
+   dropdown. Apply spin-button changes immediately and typed counts when the
+   user commits the field. Preserve a still-valid exit after a count change. If it falls
    outside the new board, show a required choice and flag Layers until the
    user selects an exit. Update **Layer cross-section** when the count, exit or
    mount changes. Keep L1 at the top and LN at the bottom. Draw the connector
@@ -101,9 +102,9 @@ Connector lists footprints in enabled local KiCad libraries. Project library
 nicknames take precedence over global ones. Filtering preserves the assigned
 source. Pad choices include the current assignment even when it is missing
 from the selected footprint. Source geometry that the recipe cannot capture
-is reported on Transition. Layers presents Mount side above the parameter
-JSON and layer-filtered preview. Transition shares that editor. Opening a
-transition verifies its saved payload. Saving a recipe with a directly selected footprint
+is reported on Transition. Layers edits the physical layer count, exit and
+mount side in the same recipe that Transition uses for its parameter JSON
+and preview. Opening a transition verifies its saved payload. Saving a recipe with a directly selected footprint
 rechecks the source hash.
 
 ### Starting recipe
