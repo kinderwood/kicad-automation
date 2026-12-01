@@ -515,17 +515,17 @@ def _generate(recipe):
         # Solid ground directly below the exit layer, with no antipad, so that
         # ordinary clearance checking fails anything routed under the launch.
         disc_layer = order[exit_depth + 1]
-        outer = annulus["outer_diameter"]
+        disc_diameter = 2 * radius + ground["diameter"]
         objects.append({"id": "ground-disc", "type": "copper", "shape": "circle",
                         "purpose": "ground-disc", "net": "ground", "at": [0, 0],
-                        "layer": disc_layer, "diameter": outer})
+                        "layer": disc_layer, "diameter": disc_diameter})
         # The disc is tied to the footprint ground pad when ring lands overlap
         # the annular pad on the mount layer and the disc on its own layer.
         # Otherwise it relies on the board's flood for its connection.
         reach = ground["diameter"] / 2
         on_pad = (radius + reach > annulus["inner_diameter"] / 2 + 1e-9 and
-                  radius - reach < outer / 2 - 1e-9)
-        on_disc = disc_layer in lands and radius - reach < outer / 2 - 1e-9
+                  radius - reach < annulus["outer_diameter"] / 2 - 1e-9)
+        on_disc = disc_layer in lands
         if not (on_pad and on_disc):
             warnings.append({
                 "code": "ground-disc-not-tied-to-pad", "subject": "ground disc",

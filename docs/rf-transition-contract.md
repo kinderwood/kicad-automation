@@ -119,8 +119,9 @@ must clear the footprint's ground annulus. Antipad rule-area polygons
 circumscribe the intended circle with at most 0.001 mm radial overshoot.
 
 For an SMD pin, place a solid copper disc on the ground net on the layer
-immediately beyond the exit, with the footprint ground pad's outer diameter
-and no antipad. The disc joins the flood solid. The ground ring should
+immediately beyond the exit, centred on the signal pin with no antipad. Its diameter is
+twice the ground ring radius plus the ground via land diameter, so its
+edge is tangent to the outer edges of the lands. The disc joins the flood solid. The ground ring should
 connect it to the footprint ground pad so a foreign track or via touching
 the disc triggers a short in ordinary DRC. The Designer reports
 `ground-disc-not-tied-to-pad` when the ring fails to land on both the footprint

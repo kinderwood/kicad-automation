@@ -413,7 +413,7 @@ class RFRecipeTests(unittest.TestCase):
         payload = rf.generate_payload(recipe)
         self.assertEqual(objects(payload, purpose="ground-disc"), [
             {"id": "ground-disc", "type": "copper", "shape": "circle", "purpose": "ground-disc",
-             "net": "ground", "at": [0, 0], "layer": 4, "diameter": 3.175}])
+             "net": "ground", "at": [0, 0], "layer": 4, "diameter": 4.6}])
         # It is solid ground: no antipad opens that layer.
         self.assertFalse([o for o in objects(payload, purpose="antipad") if 4 in o["layers"]])
         resize(recipe, 6, 2)
@@ -1036,9 +1036,8 @@ class RFNativeTests(unittest.TestCase):
             part = read_base_part(path, approved=True)
             self.assertEqual((part["mount"], part["signal_land"], part["signal_drill"]), ("SMD", 0.45, None))
             review = rf.review_recipe(rf.default_recipe(part))
-            # The ground disc takes the footprint ground pad's outer diameter,
-            # and the via-in-pad ring ties it to that pad.
-            self.assertEqual(objects(review["payload"], purpose="ground-disc")[0]["diameter"], 3.175)
+            self.assertAlmostEqual(objects(review["payload"], purpose="ground-disc")[0]["diameter"],
+                                   97.5 * rf.MIL_MM)
             self.assertEqual(review["warnings"], [])
             back = read_base_part(path, side="back", approved=True)
             self.assertEqual(back["sha256"], part["sha256"])

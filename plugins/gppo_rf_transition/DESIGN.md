@@ -95,7 +95,8 @@ Status. Give the name the strongest emphasis and the state the next strongest.
 
    The cross-section shows the actual
    via construction, including a PTH stub or a stacked microvia chain and
-   its opposing ground disc as applicable. The plan view displays one opaque
+   its opposing ground disc as applicable. Draw the disc to the outer tangent
+   of the ground via lands. The plan view displays one opaque
    layer at a time. Offer optional dimensions for via hole and pad, antipad,
    signal width, ground gap, channel width, ring diameter, via diameter and
    pad. Use two mutually exclusive radio buttons for the cross-section: **Flat**
