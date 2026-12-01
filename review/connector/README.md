@@ -2,13 +2,13 @@
 
 Captured in the running RF Transition Designer on KiCad 10.0.8, Linux/GTK.
 
-![Connector selection and front mount](light/connector.png)
+![Connector selection with validated default pinout](light/connector.png)
 
 | Native view | Light | Dark |
 |---|---|---|
-| Connector and mount side | [View](light/connector.png) | [View](dark/connector.png) |
+| Connector selection | [View](light/connector.png) | [View](dark/connector.png) |
 | Default Pinout | [View](light/pinout.png) | [View](dark/pinout.png) |
-| Back mount | [View](light/back.png) | [View](dark/back.png) |
+| Back mount on Layers (interim JSON editor) | [View](light/back.png) | [View](dark/back.png) |
 | Missing signal pad | [View](light/missing.png) | [View](dark/missing.png) |
 | After clicking the finding | [View](light/pinout-finding.png) | [View](dark/pinout-finding.png) |
 | Corrected signal pad | [View](light/corrected.png) | [View](dark/corrected.png) |
