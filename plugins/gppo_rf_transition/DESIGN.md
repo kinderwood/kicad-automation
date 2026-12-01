@@ -62,11 +62,16 @@ Status. Give the name the strongest emphasis and the state the next strongest.
    ending at the selected exit, with a labeled trace leaving it. Group
    intervening layers by count and omit empty groups.
 4. **Transition.** Open on **Signal vias**. Show the signal microvia hole and
-   pad for an SMD pin. For PTH, disable both fields and indicate that the
-   plated through-hole carries the signal. **Ground vias** holds the ground
+   pad for an SMD pin. For PTH, disable both fields. The cross-section
+   shows the signal conductor and via span. **Ground vias** holds the ground
    via settings. Label the stacked/staggered choice **Pattern** and the
-   radius, count and angle section **Radial Pattern**. **Signal exit** groups trace width and ground
-   gap under **Transmission line geometry**. Author the exit along local +X
+   radius, count and angle section **Radial Pattern**. Show calculated **Pitch**
+   in degrees beside the pattern inputs. For a partial arc, divide the swept
+   angle by count minus one. For a full ring, divide 360° by count.
+   **Signal exit** groups trace width and ground gap under **Transmission
+   line geometry**, with **Channel width** equal to trace width plus twice
+   the gap. Display both calculated values as labeled, read-only values.
+   Omit captions summarizing extent, pitch, trace length or via construction. Author the exit along local +X
    (right) and write a zero default clock. The proposed UI has no clock field.
    Workflow applies the gang’s connector rotation to the footprint and
    transition together during placement. In the **Layers** tab, show Layer,
@@ -76,8 +81,13 @@ Status. Give the name the strongest emphasis and the state the next strongest.
    Base copper is a readout of the footprint or generated copper on that layer
    before signal tuning. **Use base** keeps that feature as drawn. A numeric
    entry specifies the finished signal copper diameter on that layer. The ground via pad diameter comes from the
-   ground via stack. Show fit-to-view
-   plan and cross-section previews here. The cross-section shows the actual
+   ground via stack. In the I2 proposal, reserve the full-width upper pane
+   for the tallest ordinary tab, Ground vias. Keep its height across tab
+   changes. Place the fit-to-view plan on the left and cross-section on the
+   right below it. Scroll only the layer rows on tall stacks.
+   [I2 at opening size](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=568-44) · [Compact](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=568-672) · [30-layer table](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=568-1928)
+
+   The cross-section shows the actual
    via construction, including a PTH stub or a stacked microvia chain and
    its opposing ground disc as applicable. The plan view displays one opaque
    layer at a time. Offer optional dimensions for via hole and pad, antipad,
