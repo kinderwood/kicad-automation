@@ -8,11 +8,18 @@ from the running installation.
 
 ## Guidance box height
 
-The RF preview supplies each step’s description and checklist row count to
+RF Designer supplies each step’s description and checklist row count to
 `build_shell(guidance_sizes=...)`. The shell measures complete steps at the
 current rail width and font size, reserves the tallest height below the step
 list and leaves spare space beneath it. Changing steps keeps the box still.
-Workflow currently fills the available rail height.
+At the default and minimum window sizes, every title, description and
+checklist line must fit without resizing the dialog or scrolling the box.
+Overflow fails visual review. Shorten the guidance or adjust the rail layout
+within the existing window budget.
+
+Workflow still fills the available rail height. Its RF transitions step clips
+at both review sizes on Linux. Check all twelve steps after revising its copy
+and compact layout.
 
 ## Tables and filters
 

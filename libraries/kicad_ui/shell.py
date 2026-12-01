@@ -496,7 +496,6 @@ class SteppedDialog(wx.Dialog):
         self.SetSize((width, height))
         self.CentreOnScreen()
         if self._guidance_sizes:
-            self._base_min = self.GetMinSize()
             self.about_box.Bind(wx.EVT_SIZE, self._guidance_metrics_changed)
             self.Bind(wx.EVT_DPI_CHANGED, self._guidance_metrics_changed)
             self.Bind(wx.EVT_SYS_COLOUR_CHANGED, self._guidance_metrics_changed)
@@ -556,15 +555,3 @@ class SteppedDialog(wx.Dialog):
             self.about_text.SetLabel(text)
             self.about_text.SetMinSize((-1, height))
         self.about_box.Layout()
-        if self._guidance_sizes:
-            rail = self.about_box.GetParent().GetSizer().CalcMin().height
-            toolbar, body, *accessories = self.GetSizer().GetChildren()
-            needed = toolbar.CalcMin().height + rail + 2 * body.GetSizer().GetItem(0).GetBorder()
-            for item in accessories:
-                if item.IsShown():
-                    needed += item.CalcMin().height
-            minimum = max(self._base_min.height, self.ClientToWindowSize((0, needed)).height)
-            if self.GetMinSize().height != minimum:
-                self.SetMinSize((self._base_min.width, minimum))
-                if self.GetSize().height < minimum:
-                    self.SetSize((self.GetSize().width, minimum))
