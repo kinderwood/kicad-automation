@@ -23,7 +23,13 @@ jobs:
         run: winget install --id KiCad.KiCad --exact --version 10.0.8 --source winget --silent --disable-interactivity --accept-source-agreements --accept-package-agreements
       - name: Open the Library and return from another step
         run: |
-          $python = "$env:ProgramFiles\KiCad\10.0\bin\python.exe"
+          $root = "$env:ProgramFiles\KiCad"
+          $python = (Get-ChildItem $root -Recurse -Filter python.exe | Select-Object -First 1).FullName
+          $bin = (Get-ChildItem $root -Recurse -Filter kicad-cli.exe | Select-Object -First 1).DirectoryName
+          $bindings = (Get-ChildItem $root -Recurse -Filter pcbnew.py | Select-Object -First 1).DirectoryName
+          if (!$python -or !$bin -or !$bindings) { throw "KiCad installation is missing Python or pcbnew" }
+          $env:PATH = "$bin;$env:PATH"
+          $env:PYTHONPATH = "$bindings;$PWD"
           & $python -c "import pcbnew, wx; print(pcbnew.Version(), wx.version())"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           & $python -m unittest -v tests.test_gppo_rf_transition.RFNativeTests.test_library_fills_first_page_on_modal_open_and_return
