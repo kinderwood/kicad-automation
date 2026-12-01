@@ -18,8 +18,13 @@ Import through the plugin’s own package, for example
 `from .kicad_ui.shell import SteppedDialog, Toolbar`. Supply step names,
 toolbar actions, checklist values and handlers. Fill the shell’s page windows
 with the tool’s controls. The optional `identity` callback builds a panel above
-the step list. The plugin owns file state, filtering rules, validation and
-placement data.
+the step list. Supply each step’s description and checklist row count as
+`guidance_sizes` to size the About box. Use `SteppedDialog.TAB_INSET` where
+notebooks meet the page edges (8 wx sizer units).
+
+`FilteredTable` provides the browser. Supply column headings, filter specs,
+keyed rows and selection and open handlers. The table matches text and choices.
+The plugin owns its data, file state and validation.
 
 In a source checkout, the plugin's small `kicad_ui/__init__.py` points Python
 at this directory. The PCM builder replaces that entry with this package’s

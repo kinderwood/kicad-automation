@@ -55,6 +55,7 @@ board DRC. [RF contract and output observations](rf-transition-contract.md)
 | Workflow aids | The placement mini-map, first-use help and detachable message log remain deferred. |
 | Live transaction and recovery | Validate recovery from the native UI after a PCB Editor interruption. Establish power-loss and concurrent-writer guarantees. Cross-editor reload coordination and full native Undo remain unverified. |
 | Cross-platform interaction | Confirm native menu launch on 10.0.0 and investigate Windows/macOS focus, keyboard and accessibility, plus Fedora RPM and Flatpak registration. |
+| Guidance layout | The About box fills the available rail height. The RF transitions checklist clips in the Linux captures at [1280 × 800](../review/transitions-library/workflow-checklist-1280.png) and [980 × 640](../review/transitions-library/workflow-checklist-980.png). Fit the guidance to the rail and verify every step at both sizes. |
 | Large designs | Measure full-workflow latency, sorting and selection retention. Existing coverage includes a virtual 10,000-row workbook preview. |
 | Routing permissions | Decide the per-net UI, search and filtering, reviewable rule edits and `.kicad_dru` ownership. Prototype KiCad router and DRC behaviour before writing rules. |
 | Schematic presentation | Assess the labelled gang and paginated interposer sheets on large designs before extending the presentation. |

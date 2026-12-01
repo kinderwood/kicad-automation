@@ -18,15 +18,27 @@ The blue About box is useful on a single sheet when there is guidance to give or
 
 ## Size the stepped shell and browsing tables
 
-Start full-shell plugins at 1280 × 800, capped at 95% of the display work area's width and 92% of its height. Keep the toolbar and step list in place as the content pane resizes.
+Start full-shell plugins at 1280 × 800, capped at 95% of the display work area's
+width and 92% of its height. The minimum is 980 × 640, with each dimension
+bounded by the capped opening size. Keep the toolbar and step list in place
+as the content pane resizes. Use native notebook tabs with the shared edge
+inset.
 
 Measure each browsing column from its heading, filter and values in the system font. Bound widths by column purpose. Extra window width can remain beside a compact table. Keep headings, filters and cells aligned during resizing and horizontal scrolling. Show clipped values on hover.
 
-Use native single-line row heights. Initially fit the results up to 12 rows or about a third of the display work area's height, whichever is smaller. Reserve one row when empty. In shorter windows, scroll the results beneath the headings and filters. Carry alternating shading, cell borders and the selection highlight consistently across each row.
+Fit the visible results after filtering, up to 12 native single-line rows or
+about a third of the display work area's height, whichever is smaller. Reserve
+one row when empty. Longer lists scroll beneath the headings and filters.
+Carry alternating shading, cell borders and the selection highlight across
+each row.
 
 ## Guide the user to a fix
 
 In the stepped shell, each step has one status icon. Its blue box holds a short description and one checklist line per concern. Green check means complete, red X means invalid or required now, yellow exclamation means outstanding for the final result while work can continue, and grey dash means optional.
+
+Reserve space for the tallest step's guidance so the box stays still when
+switching steps. Verify the complete title, description and checklist at the
+opening and minimum sizes. Resolve overflow within that window budget.
 
 Mark an invalid setting in place and preserve the entered value. Validation preserves the current tab, focus and scroll position. Clicking a checklist finding opens the relevant tab, scrolls smoothly when needed and briefly outlines the control. Recheck after the edit. Where the fix belongs upstream, identify the affected input and the limit it violates so the user can take it back to its owner.
 
@@ -53,6 +65,5 @@ reusing the screen on another step.
 ## Shared stepped shell
 
 Use the [shared wxPython library](../libraries/kicad_ui/README.md) for full-shell
-plugins. Workflow is its first consumer. The next consumer is the RF
-Transitions Library. Compare that running screen against its Figma frame
-and the native Workflow before extending the shell to Connector.
+plugins. Connector to Interposer Workflow and GPPO RF Transition Designer use
+the same shell.

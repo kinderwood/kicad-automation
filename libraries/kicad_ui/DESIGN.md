@@ -6,42 +6,25 @@ the blue checklist, the focus outline, and window sizing against the current
 display. Operating-system colours, font measurements and KiCad artwork come
 from the running installation.
 
-Use native notebook tabs for settings within a step. Apply the shared
-`TAB_INSET` around the notebook where it meets the page edges.
-
 ## Guidance box height
 
-RF Designer supplies each step’s description and checklist row count to
-`build_shell(guidance_sizes=...)`. The shell measures complete steps at the
-current rail width and font size, reserves the tallest height below the step
-list and leaves spare space beneath it. Changing steps keeps the box still.
-At the default and minimum window sizes, every title, description and
-checklist line must fit without resizing the dialog or scrolling the box.
-Overflow fails visual review. Shorten the guidance or adjust the rail layout
-within the existing window budget.
-
-Workflow still fills the available rail height. Its RF transitions step clips
-at both review sizes on Linux. Check all twelve steps after revising its copy
-and compact layout.
+With `guidance_sizes`, the shell measures complete steps at the current rail
+width and font size, reserves the tallest height below the step list and
+leaves spare space beneath it. It recomputes when rail width, DPI or system
+appearance changes. The measurement sets the box size within the window's
+existing layout budget. Without guidance measurements, the About box uses
+the available rail height. [Family sizing and review rules](../../docs/plugin-ui.md#size-the-stepped-shell-and-browsing-tables)
 
 ## Tables and filters
 
-Use the common cells, column measurement and search control wherever the
-same interaction recurs. Today’s Workflow has a search field above its
-assignment tables. The RF browsers share a tinted filter band directly beneath the headings.
-Each control fills its column with a 4-unit inset on each side and 5 above
-and below at the design scale. The band extends across unfiltered columns.
-FilteredTable owns header/filter alignment, column widths, full-row
-selection and clipped-value tooltips. The step scrolls the whole table
-horizontally. Results scroll vertically beneath the filters. The plugin
-supplies the rows, filter choices and identity of the open item. Review the
-composite on Transitions Library against its frame before using it on Connector.
+Use the common cells, bounded grid sizing and search control for assignment
+tables. `FilteredTable` is the shared browser used by RF Transitions Library
+and Connector. Its tinted filter band runs under all headings, including
+unfiltered columns. Controls fill their column with an inset of 4
+device-independent units on each side and 5 above and below.
 
-## Initial acceptance
-
-Compare every Workflow step and its tabs before and after extraction, with
-matching data, window sizes, themes and focus. Include the part picker,
-workbook data dialog, messages, units palette and a highlighted finding.
-Inspect differences at their original resolution. Keep the one-time captures
-outside the repository. Existing behavioral and package-loader tests remain
-the regular checks. [Family UI guide](../../docs/plugin-ui.md)
+The enclosing viewport scrolls headings, filters and results together
+horizontally. The result list scrolls vertically beneath the filters. Filtering
+refits the list and updates the viewport's scroll range while keeping column
+widths stable. The current open item uses full-row bold text. Selection uses
+the native highlight and can identify a different row.

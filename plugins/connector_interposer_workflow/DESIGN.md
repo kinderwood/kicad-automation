@@ -16,21 +16,20 @@ the current platform's appearance and KiCad conventions. [Figma design file](htt
 - Review changes and Apply / results.
   [Spec — Finish](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=325-2)
 
-Apply the [family UI guide](../../docs/plugin-ui.md). The Workflow uses the [shared stepped shell](../../libraries/kicad_ui/README.md)
-with these conventions:
+The Workflow uses the shared stepped shell. [Family UI guide](../../docs/plugin-ui.md) ·
+[Shared library usage](../../libraries/kicad_ui/README.md)
 
-- Open the modeless window at 1280 × 800 when the display permits. Each step
-  scrolls within its own area. Opening Messages keeps the step area stable.
+- The window is modeless. Each step scrolls within its own area. Opening
+  Messages keeps the step area stable.
 - Use icons from the running KiCad installation with wx stock art as a fallback.
   Match KiCad hover and pressed feedback. Refresh custom surfaces on a system
   colour change. Previews use the dark drawing surface and `PREVIEW_*` colours
   in both themes. Standalone dropdowns keep their native grey appearance.
 - Components name their code counterparts. Foundations colour variables match
   `ui_palette()`. Check the text and screenshot of the relevant Spec frame.
-- Assignment cells reserve a marker slot. The footprint picker starts with
-  **Clear assignment**. Size editors for GTK and Windows, and bound table
-  widths for long values. Commit on Enter, focus departure, unit selection
-  or navigation as applicable.
+- Connector assignment search fields sit above their tables. The footprint
+  picker starts with **Clear assignment**. Size editors for GTK and Windows.
+  Commit on Enter, focus departure, unit selection or navigation as applicable.
 - Placement readouts follow the toolbar’s mm, in or mil setting. Store geometry
   in millimetres and convert at the boundary.
 
