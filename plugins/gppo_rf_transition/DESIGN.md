@@ -108,11 +108,12 @@ Status. Give the name the strongest emphasis and the state the next strongest.
    adjoining board route. The saved exit length still ends at the handoff.
 
    For a PTH signal pin, start the visible exit trace at the exit-side barrel
-   wall. In Flat, use red for the signal barrel and trace, a lighter red for
-   signal lands, white for the bore interior and grey for the pin. Use a
-   lighter gold for ground via lands than for the via tube or ground plane.
-   In Realistic, use a lighter copper tone for the lands. Show each actual
-   landing at its pad diameter, including shared lands between microvias. A through ground via has
+   wall. In both modes, use the darkest copper tone for lands, a middle tone
+   for via barrels and the lightest tone for plane metal and traces. Flat
+   keeps signal copper in the red family and ground copper in gold, with a
+   white bore interior and grey pin. Realistic uses the same contrast order
+   within its copper palette. Draw each land at its pad diameter, including
+   shared lands between microvias. A through ground via has
    one straight copper-filled barrel from L1 to LN. Stacked ground microvias
    show individual adjacent-layer segments. On an SMD example with a through
    ground ring, show the ground vias continuing past the opposing disc.
