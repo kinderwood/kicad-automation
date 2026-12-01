@@ -1076,53 +1076,147 @@ class RFNativeTests(unittest.TestCase):
             dialog.validate_preview()
             self.assertIn("BLOCKED", editor.report.GetValue())
 
-            editor.set_recipe(rf.default_recipe())
-            self.assertEqual(editor.mount_side.GetStringSelection(), "Front")
-            with tempfile.TemporaryDirectory() as temporary:
-                path = self.write_footprint(
-                    Path(temporary) / "Approved.pretty", "renumbered",
-                    '(pad "S" smd circle (at 0 0) (size 0.45 0.45) (layers "F.Cu" "F.Mask" "F.Paste"))',
-                    self.GROUND.replace('"2"', '"G"'))
-                editor.set_source(path)
-                self.assertEqual(editor.base_path, path)
-                self.assertEqual(editor.signal_pin.GetValue(), "1")
-                self.assertEqual(editor.ground_pin.GetValue(), "2")
-                self.assertEqual(editor.source_icon.GetLabel(), "✕")
-                self.assertIn(path.name, editor.source_status.GetLabel())
-                self.assertFalse(dialog.save_button.IsEnabled())
-                editor.open_source_finding(None)
-                app.Yield()
-                self.assertEqual(editor.pages.GetSelection(), editor.pinout_page)
-                self.assertEqual(editor.signal_pin.GetSelection(), (0, 1))
+        finally:
+            dialog.Destroy()
+            app.Yield()
 
-                editor.signal_pin.SetValue("S")
-                self.assertEqual(editor.source_icon.GetLabel(), "✕")
-                self.assertEqual(editor.ground_pin.GetValue(), "2")
-                editor.open_source_finding(None)
+    @unittest.skipUnless(os.environ.get("DISPLAY"), "native wx connector requires a display")
+    def test_native_connector_selection_pinout_and_findings(self):
+        import wx
+        from gppo_rf_transition.catalog import ConnectorPart
+        from gppo_rf_transition.kicad_ui.status import DONE, MISSING, OPTIONAL
+        from gppo_rf_transition.native import read_base_part
+        from gppo_rf_transition.plugin import RFDesignerDialog
+
+        app = wx.GetApp() or wx.App(False)
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            smd_args = '(pad "S" smd circle (at 0 0) (size 0.45 0.45) (layers "F.Cu" "F.Mask" "F.Paste"))'
+            smd = self.write_footprint(root / "Source.pretty", "renumbered", smd_args,
+                                       self.GROUND.replace('"2"', '"G"'))
+            pth = self.write_footprint(root / "Other.pretty", "standard", self.SIGNAL, self.GROUND)
+            standard_smd = self.write_footprint(root / "Other.pretty", "standard-smd",
+                                               smd_args.replace('"S"', '"1"'), self.GROUND)
+            invalid = self.write_footprint(root / "Other.pretty", "geometry", self.SIGNAL,
+                                           self.GROUND.replace("(zone_connect 2)", "(zone_connect 1)"))
+            entries = [ConnectorPart(smd, "Approved alias", "renumbered", "SMD", ("S", "G")),
+                       ConnectorPart(pth, "Other", "standard", "Through-hole", ("1", "2")),
+                       ConnectorPart(invalid, "Other", "geometry", "Through-hole", ("1", "2")),
+                       ConnectorPart(standard_smd, "Other", "standard-smd", "SMD", ("1", "2"))]
+            provider = lambda: entries
+            dialog = RFDesignerDialog(connector_catalog=provider)
+            connector = dialog.connector
+            editor = dialog.recipe_editor
+
+            def choose(control, value):
+                self.assertTrue(control.SetStringSelection(value))
+                event = wx.CommandEvent(wx.EVT_CHOICE.typeId, control.GetId())
+                event.SetEventObject(control)
+                control.GetEventHandler().ProcessEvent(event)
+
+            try:
+                dialog.Show()
+                dialog.replace_draft("launch-L3")
+                dialog.show_step(1)
                 app.Yield()
-                self.assertEqual(editor.ground_pin.GetSelection(), (0, 1))
-                editor.ground_pin.SetValue("G")
-                self.assertEqual(editor.source_icon.GetLabel(), "✓")
-                self.assertFalse(editor.finding_link.IsShown())
-                dialog.validate_preview()
-                self.assertTrue(dialog.save_button.IsEnabled(), editor.report.GetValue())
-                front = dialog.candidate
-                part = front["recipe"]["dependencies"]["base_part"]
-                self.assertEqual(front["payload"]["pin_roles"], {"signal": "S", "ground": "G"})
+                self.assertEqual(dialog.book.GetSelection(), 1)
+                self.assertEqual(connector.table.results.GetItemCount(), 4)
+                # GTK allocates notebook pages on the next frame clock tick.
+                for _ in range(50):
+                    if connector.viewport.GetScreenRect().Contains(connector.mount_side.GetScreenRect()):
+                        break
+                    wx.MilliSleep(10)
+                    app.Yield()
+                self.assertTrue(connector.viewport.GetScreenRect().Contains(
+                    connector.mount_side.GetScreenRect()))
+                self.assertEqual(connector.mount_side.GetStringSelection(), "Front")
+                self.assertEqual(connector.pinout_values, ("1", "2"))
+
+                # Each filter narrows the browser, and the native row selection applies.
+                name_filter = connector.table.filters["name"]
+                name_filter.SetValue("NUMBERED")
+                choose(connector.table.filters["library"], "Approved alias")
+                choose(connector.table.filters["pin_type"], "SMD")
+                self.assertEqual(connector.table.results.GetItemCount(), 1)
+                connector.table.results.Select(0)
+                app.Yield()
+                self.assertEqual(connector.base_path, smd)
+                self.assertEqual(connector.pinout_values, ("1", "2"))
+                self.assertEqual(dialog.checklist.lines[0].status, DONE)
+                self.assertEqual(dialog.checklist.lines[1].label, "Signal pad 1 missing")
+                self.assertEqual(dialog.step_list.statuses[1], MISSING)
+                self.assertFalse(dialog.save_button.IsEnabled())
+
+                # A filter can hide the chosen connector without clearing its mapping.
+                name_filter.SetValue("no match")
+                self.assertIsNone(connector.table.selected_key)
+                self.assertEqual(connector.source_id, "Approved alias:renumbered")
+                name_filter.SetValue("numbered")
+                self.assertEqual(connector.table.selected_key, connector.source_id)
+                self.assertEqual(connector.pinout_values, ("1", "2"))
+
+                dialog.go_to_finding(1, dialog.checklist.lines[1])
+                self.assertEqual(connector.notebook.GetSelection(), 1)
+                self.assertIs(dialog.spotlight.target, connector.signal_pad)
+                self.assertTrue(connector.pad_markers["signal"].error)
+                choose(connector.signal_pad, "S")
+                self.assertEqual(connector.pinout_values, ("S", "2"))
+                self.assertEqual(dialog.checklist.lines[1].label, "Ground pad 2 missing")
+                self.assertEqual(connector.notebook.GetSelection(), 1)
+                dialog.go_to_finding(1, dialog.checklist.lines[1])
+                self.assertIs(dialog.spotlight.target, connector.ground_pad)
+                choose(connector.ground_pad, "G")
+                self.assertFalse(connector.pad_markers["ground"].error)
+                self.assertEqual(dialog.checklist.lines[1].status, DONE)
+                self.assertTrue(dialog.save_button.IsEnabled(), dialog.validation_error)
+                self.assertEqual(dialog.candidate["compatibility"]["part_id"], "Approved alias:renumbered")
+                self.assertEqual(dialog.candidate["payload"]["pin_roles"], {"signal": "S", "ground": "G"})
+                self.assertEqual(connector.notebook.GetSelection(), 1)
 
                 params = json.loads(editor.editor.GetValue())
                 params["signal_pads"]["overrides"] = [{"layer": 2, "diameter": 0.5}]
                 editor.editor.SetValue(json.dumps(params))
-                editor.mount_side.SetSelection(1)
-                editor.inspect_source()
-                dialog.validate_preview()
+                choose(connector.mount_side, "Back")
+                self.assertEqual(dialog.step_list.statuses[1], DONE)
                 self.assertFalse(dialog.save_button.IsEnabled())
-                self.assertIn("ineligible for this transition", editor.report.GetValue())
+                self.assertIn("ineligible for this transition", str(dialog.validation_error))
                 self.assertEqual(json.loads(editor.editor.GetValue()), params)
-                self.assertEqual(editor.recipe["dependencies"]["base_part"]["sha256"], part["sha256"])
-        finally:
-            dialog.Destroy()
-            app.Yield()
+
+                # Opening restores the pinned identity through the library nickname and exact bytes.
+                pinned = rf.make_artifact(rf.default_recipe(read_base_part(pth, approved=True)), "saved")
+                dialog.replace_draft("saved", pinned)
+                self.assertEqual(connector.base_path, pth)
+                self.assertEqual(connector.pinout_values, ("1", "2"))
+                self.assertEqual(dialog.checklist.lines[1].status, OPTIONAL)
+                self.assertEqual(dialog.checklist.lines[1].count, "default")
+                name_filter.SetValue("")
+                choose(connector.table.filters["library"], "All libraries")
+                choose(connector.table.filters["pin_type"], "All pin types")
+                self.assertEqual(connector.table.selected_key, pinned["compatibility"]["part_id"])
+
+                # Geometry errors belong to Transition while the connector and pinout stay chosen.
+                connector.select_source("Other:geometry")
+                self.assertEqual(dialog.step_list.statuses[1], DONE)
+                self.assertEqual(dialog.step_list.statuses[3], MISSING)
+                self.assertIsNone(connector.part)
+                self.assertEqual(connector.source_id, "Other:geometry")
+                self.assertEqual(connector.pinout_values, ("1", "2"))
+                self.assertFalse(dialog.save_button.IsEnabled())
+                dialog.show_step(3)
+                self.assertEqual(dialog.checklist.lines[0].label, "Review source geometry")
+                self.assertIn("ground pad zone connection must be solid", editor.report.GetValue())
+
+                dialog.show_step(1)
+                before = editor.editor.GetValue()
+                connector.select_source("Other:standard-smd")
+                self.assertIsNone(connector.geometry_error)
+                self.assertEqual(editor.editor.GetValue(), before)
+                self.assertFalse(dialog.save_button.IsEnabled())
+                dialog.go_to_finding(1, dialog.checklist.lines[1])
+                self.assertIs(dialog.spotlight.target, connector.signal_pad)
+            finally:
+                dialog.Destroy()
+                app.Yield()
 
     @unittest.skipUnless(os.environ.get("DISPLAY"), "native wx library requires a display")
     def test_native_library_selection_folder_and_publication(self):

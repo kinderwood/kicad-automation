@@ -94,10 +94,13 @@ cross-section. Draw the signal path again once the user chooses a valid exit.
 
 ### Current implementation
 
-Transitions Library uses the shared shell and filtered table. The remaining
-steps still use the existing recipe editor, including source selection, pin
-mapping, the parameter JSON and a layer-filtered preview. Source inspection
-runs when the source or pin mapping changes. Opening a transition verifies
+Transitions Library and Connector use the shared shell and filtered table.
+Connector lists footprints in enabled local KiCad libraries. Project library
+nicknames take precedence over global ones. Filtering preserves the assigned
+source. Pad choices include the current assignment even when it is missing
+from the selected footprint. Source geometry that the recipe cannot capture
+is reported on Transition. Layers and Transition still use the parameter
+JSON and layer-filtered preview. Opening a transition verifies
 its saved payload. Saving a recipe with a directly selected footprint
 rechecks the source hash.
 

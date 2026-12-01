@@ -3,16 +3,12 @@
 from copy import deepcopy
 import json
 import math
-from pathlib import Path
 
 import pcbnew
 import wx
-import wx.adv
 
 from .kicad_ui.appearance import ui_palette
-from .kicad_ui.status import DONE, MISSING, OPTIONAL
-from .model import MIL_MM, RFError, capability_report, copper_layers, default_recipe
-from .native import PinoutError, read_base_part
+from .model import MIL_MM, capability_report, copper_layers, default_recipe
 
 
 class GeometryPreview(wx.Panel):
@@ -82,33 +78,8 @@ class RFRecipeEditor(wx.Panel):
         super().__init__(parent)
         self.on_edit = on_edit
         self.recipe = default_recipe()
-        self.base_path = None
-        self.source_finding = None
-        self.finding_control = None
         root = wx.BoxSizer(wx.VERTICAL)
         self.SetSizer(root)
-        tools = wx.BoxSizer(wx.HORIZONTAL)
-        self.source_button = wx.Button(self, label="Select approved GPPO…")
-        self.source_button.Bind(wx.EVT_BUTTON, self.select_part)
-        tools.Add(self.source_button, 0, wx.RIGHT, 6)
-        tools.Add(wx.StaticText(self, label="Mounting side"), 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT | wx.RIGHT, 8)
-        self.mount_side = wx.Choice(self, choices=["Front", "Back"])
-        self.mount_side.SetSelection(0)
-        self.mount_side.Bind(wx.EVT_CHOICE, self.inspect_source)
-        tools.Add(self.mount_side, 0, wx.ALIGN_CENTER_VERTICAL)
-        root.Add(tools, 0, wx.ALL, 10)
-        self.source_panel = source_status = wx.Panel(self)
-        status = wx.BoxSizer(wx.HORIZONTAL)
-        self.source_icon = wx.StaticText(source_status, label="•", size=(18, -1))
-        self.source_status = wx.StaticText(source_status, style=wx.ST_ELLIPSIZE_END)
-        self.finding_link = wx.adv.HyperlinkCtrl(source_status, label="Review finding", url="")
-        self.finding_link.Bind(wx.adv.EVT_HYPERLINK, self.open_source_finding)
-        self.source_status.Bind(wx.EVT_LEFT_UP, self.open_source_finding)
-        self.source_icon.Bind(wx.EVT_LEFT_UP, self.open_source_finding)
-        for control, proportion in ((self.source_icon, 0), (self.source_status, 1), (self.finding_link, 0)):
-            status.Add(control, proportion, wx.ALIGN_CENTER_VERTICAL | wx.ALL, 5)
-        source_status.SetSizer(status)
-        root.Add(source_status, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
         splitter = wx.BoxSizer(wx.HORIZONTAL)
         self.pages = wx.Notebook(self, size=self.FromDIP((300, 200)))
         settings = wx.Panel(self.pages)
@@ -122,20 +93,6 @@ class RFRecipeEditor(wx.Panel):
         left.Add(self.editor, 1, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 5)
         settings.SetSizer(left)
         self.pages.AddPage(settings, "Recipe")
-        pinout = wx.Panel(self.pages)
-        pins = wx.FlexGridSizer(2, 2, 8, 8)
-        pins.AddGrowableCol(1)
-        self.signal_pin = wx.TextCtrl(pinout, value="1")
-        self.ground_pin = wx.TextCtrl(pinout, value="2")
-        for label, control in (("Signal pad", self.signal_pin), ("Ground pad", self.ground_pin)):
-            pins.Add(wx.StaticText(pinout, label=label), 0, wx.ALIGN_CENTER_VERTICAL)
-            pins.Add(control, 1, wx.EXPAND)
-            control.Bind(wx.EVT_TEXT, self.inspect_source)
-        pinout_layout = wx.BoxSizer(wx.VERTICAL)
-        pinout_layout.Add(pins, 0, wx.EXPAND | wx.ALL, 10)
-        pinout.SetSizer(pinout_layout)
-        self.pinout_page = self.pages.GetPageCount()
-        self.pages.AddPage(pinout, "Pinout")
         splitter.Add(self.pages, 3, wx.EXPAND | wx.RIGHT, 10)
         right = wx.BoxSizer(wx.VERTICAL)
         self.layer = wx.Choice(self)
@@ -147,11 +104,10 @@ class RFRecipeEditor(wx.Panel):
         self.report = wx.TextCtrl(self, style=wx.TE_MULTILINE | wx.TE_READONLY)
         right.Add(self.report, 1, wx.EXPAND | wx.TOP, 8)
         splitter.Add(right, 2, wx.EXPAND)
-        root.Add(splitter, 1, wx.EXPAND | wx.LEFT | wx.RIGHT, 10)
+        root.Add(splitter, 1, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, 10)
         validate = wx.Button(self, label="Validate / Preview")
         validate.Bind(wx.EVT_BUTTON, on_validate)
         root.Add(validate, 0, wx.ALL, 10)
-        self.show_source_status()
         self.show_capabilities()
 
     def show_capabilities(self):
@@ -170,88 +126,9 @@ class RFRecipeEditor(wx.Panel):
 
     def set_recipe(self, recipe):
         self.recipe = deepcopy(recipe)
-        self.base_path = None
-        self.source_finding = None
-        self.finding_control = None
-        part = recipe["dependencies"]["base_part"]
-        self.signal_pin.ChangeValue(part["signal_pad"] if part else "1")
-        self.ground_pin.ChangeValue(part["ground_pad"] if part else "2")
-        self.mount_side.SetSelection(1 if part and part["side"] == "back" else 0)
         self.editor.ChangeValue(json.dumps(self.recipe["parameters"], indent=2))
         self.preview.payload = None
         self.preview.Refresh()
-        self.show_source_status()
-
-    def show_source_status(self):
-        part = self.recipe["dependencies"]["base_part"]
-        source = self.base_path.name if self.base_path else (part or {}).get("part_id")
-        if self.source_finding:
-            label = f"{source} — {self.source_finding}"
-            icon, self.source_status_state = "✕", MISSING
-        elif part:
-            label = f"{source} — Connector checked"
-            icon, self.source_status_state = "✓", DONE
-        else:
-            label = "Select an approved connector footprint"
-            icon, self.source_status_state = "•", OPTIONAL
-        self.source_icon.SetLabel(icon)
-        self.source_status.SetLabel(label)
-        self.source_status.SetToolTip(label)
-        self.finding_link.Show(self.source_finding is not None)
-        self.theme_source_status()
-        self.Layout()
-
-    def theme_source_status(self):
-        palette = ui_palette()
-        self.source_panel.SetBackgroundColour(palette.info)
-        self.source_icon.SetForegroundColour(palette.status[self.source_status_state])
-        self.source_status.SetForegroundColour(palette.text)
-        self.finding_link.SetNormalColour(palette.accent)
-        self.finding_link.SetVisitedColour(palette.accent)
-
-    def open_source_finding(self, event):
-        control = self.finding_control
-        if control in (self.signal_pin, self.ground_pin):
-            self.pages.SetSelection(self.pinout_page)
-            control.SetFocus()
-            control.SelectAll()
-        elif control is not None:
-            control.SetFocus()
-
-    def set_source(self, path):
-        self.base_path = Path(path)
-        self.inspect_source()
-
-    def inspect_source(self, event=None):
-        self.preview.payload = None
-        self.preview.Refresh()
-        previous = self.recipe["dependencies"]["base_part"]
-        side = "back" if self.mount_side.GetSelection() == 1 else "front"
-        signal, ground = self.signal_pin.GetValue(), self.ground_pin.GetValue()
-        self.source_finding = None
-        self.finding_control = None
-        try:
-            if self.base_path:
-                part = read_base_part(self.base_path, signal, ground, side, approved=True)
-            elif previous is None:
-                return
-            elif (signal, ground) != (previous["signal_pad"], previous["ground_pad"]):
-                raise RFError("Select the source footprint to check the edited pinout")
-            else:
-                part = {**previous, "side": side}
-            if previous is None:
-                self.apply_source_defaults(part)
-            self.recipe["dependencies"]["base_part"] = part
-            self.report.SetValue("Connector checked. Validate the recipe to preview geometry.")
-        except (OSError, ValueError, RuntimeError) as error:
-            self.source_finding = str(error)
-            self.finding_control = self.source_button
-            if isinstance(error, PinoutError):
-                self.finding_control = self.signal_pin if error.role == "signal" else self.ground_pin
-            self.show_error(error)
-        finally:
-            self.show_source_status()
-            self.on_edit()
 
     def apply_source_defaults(self, part):
         initial = self.recipe["parameters"]
@@ -268,13 +145,6 @@ class RFRecipeEditor(wx.Panel):
         if isinstance(ring, dict) and ring.get("radius") == initial["ground_ring"]["radius"]:
             ring["radius"] = defaults["ground_ring"]["radius"]
         self.editor.ChangeValue(json.dumps(edited, indent=2))
-
-    def select_part(self, event):
-        with wx.FileDialog(self, "Select approved read-only GPPO", wildcard="KiCad footprint (*.kicad_mod)|*.kicad_mod",
-                           style=wx.FD_OPEN | wx.FD_FILE_MUST_EXIST) as dialog:
-            if dialog.ShowModal() != wx.ID_OK:
-                return
-            self.set_source(dialog.GetPath())
 
     def set_layers(self, params):
         self.layer.SetItems([f"L{layer}" for layer in copper_layers(params["copper_layer_count"])])

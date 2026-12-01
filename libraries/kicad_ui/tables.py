@@ -175,7 +175,8 @@ class FilteredTable(wx.Panel):
     a sequence supplies choices (the first means all), and None leaves a gap.
     The enclosing step scrolls the whole table horizontally as a unit.
     """
-    def __init__(self, parent, columns, on_selection, on_open, *, width_limits=None):
+    def __init__(self, parent, columns, on_selection, on_open, *, width_limits=None,
+                 retain_selection=False):
         super().__init__(parent, style=wx.BORDER_SIMPLE)
         self.width_limits = width_limits or {}
         self.columns = list(columns)
@@ -184,6 +185,8 @@ class FilteredTable(wx.Panel):
         self._rows = []
         self._visible = []
         self._selected = None
+        self._preferred_selection = None
+        self._retain_selection = retain_selection
         self._active = None
         self._updating = False
         self.filters = {}
@@ -257,17 +260,22 @@ class FilteredTable(wx.Panel):
     def selected_key(self):
         return self._selected
 
-    def set_rows(self, rows):
+    def set_rows(self, rows, *, filter_choices=None):
+        for key, choices in (filter_choices or {}).items():
+            self._replace_choices(key, choices)
         self._rows = list(rows)
         self._measure_columns()
         self._refilter()
 
-    def set_filter_choices(self, key, choices):
+    def _replace_choices(self, key, choices):
         control = self.filters[key]
         previous = control.GetStringSelection()
         control.Set(list(choices))
         if not control.SetStringSelection(previous) and control.GetCount():
             control.SetSelection(0)
+
+    def set_filter_choices(self, key, choices):
+        self._replace_choices(key, choices)
         self._measure_columns()
         self._refilter()
 
@@ -276,12 +284,28 @@ class FilteredTable(wx.Panel):
         for index, (item_key, _) in enumerate(self._visible):
             self.results.SetItemFont(index, self._bold if item_key == key else self.GetFont())
 
+    def select_key(self, key):
+        """Show a model's existing choice without invoking its selection handler."""
+        self._preferred_selection = key
+        self._updating = True
+        try:
+            index = self.results.GetFirstSelected()
+            if index != wx.NOT_FOUND:
+                self.results.Select(index, False)
+            self._selected = None
+            for index, (item_key, _) in enumerate(self._visible):
+                if item_key == key:
+                    self.results.Select(index)
+                    self._selected = key
+                    break
+        finally:
+            self._updating = False
+
     def _measure_columns(self):
         dc = wx.ClientDC(self)
         dc.SetFont(self._bold)
         self._widths = []
         for index, (key, title, spec) in enumerate(self.columns):
-            values = [str(row.get(key, '')) for _, row in self._rows]
             minimum = dc.GetTextExtent(title).width + self.FromDIP(18)
             control = self.filters.get(key)
             if control:
@@ -290,8 +314,12 @@ class FilteredTable(wx.Panel):
                 else:
                     minimum = max(minimum, control.GetBestSize().width + self.FromDIP(8))
             limit = self.FromDIP(self.width_limits.get(key, 256 if isinstance(spec, str) else 160))
-            measured = max((dc.GetTextExtent(v).width for v in values), default=0)
-            width = max(minimum, min(limit, measured + self.FromDIP(16)))
+            width = minimum
+            padding = self.FromDIP(16)
+            for value in dict.fromkeys(str(row.get(key, '')) for _, row in self._rows):
+                if width >= limit:
+                    break
+                width = max(width, min(limit, dc.GetTextExtent(value).width + padding))
             self._widths.append(width)
             self._headings[index].SetMinSize((width - 1, self.FromDIP(32) - 1))
             self._slots[index].SetMinSize((width, -1))
@@ -319,6 +347,7 @@ class FilteredTable(wx.Panel):
             else:
                 self._visible.append((item_key, row))
         previous = self._selected
+        selection = self._preferred_selection if self._retain_selection else previous
         self._selected = None
         self._updating = True
         self.results.Freeze()
@@ -332,7 +361,7 @@ class FilteredTable(wx.Panel):
                 self.results.SetItemBackgroundColour(index, palette.alternate if index % 2 else palette.window)
                 if key == self._active:
                     self.results.SetItemFont(index, self._bold)
-                if key == previous:
+                if key == selection:
                     self.results.Select(index)
                     self._selected = key
             self._fit_height()
@@ -363,6 +392,8 @@ class FilteredTable(wx.Panel):
             key = self._visible[index][0] if 0 <= index < len(self._visible) else None
             if key != self._selected:
                 self._selected = key
+                if key is not None:
+                    self._preferred_selection = key
                 self.on_selection(key)
         event.Skip()
 

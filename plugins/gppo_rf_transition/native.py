@@ -11,6 +11,10 @@ import pcbnew
 from .model import RFError, capability_report
 
 
+class SourceGeometryError(RFError):
+    """Pad roles resolved, but the recipe cannot represent this footprint’s geometry."""
+
+
 class PinoutError(RFError):
     """An inspection finding associated with a specific pin control."""
 
@@ -89,9 +93,9 @@ def _solid_zone_connection(pad, footprint):
         if setting == pcbnew.ZONE_CONNECTION_FULL:
             return
         if setting != pcbnew.ZONE_CONNECTION_INHERITED:
-            raise PinoutError("ground", f"ground pad zone connection must be solid, but the {owner} is set to "
+            raise SourceGeometryError(f"ground pad zone connection must be solid, but the {owner} is set to "
                               f"{names.get(setting, 'an unknown mode')}")
-    raise PinoutError("ground", "ground pad zone connection must be solid, but the pad and the footprint both "
+    raise SourceGeometryError("ground pad zone connection must be solid, but the pad and the footprint both "
                        "inherit, which leaves it to each zone's default; set the pad or the footprint to solid")
 
 
@@ -149,41 +153,41 @@ def read_base_part(path, signal_pad="1", ground_pad="2", side="front",
         raise RFError("the footprint must have exactly two electrical pads, signal and ground")
     mount = "PTH" if signal.GetAttribute() == pcbnew.PAD_ATTRIB_PTH else "SMD"
     source_layer = pcbnew.F_Cu
+    if ground.GetAttribute() != pcbnew.PAD_ATTRIB_SMD or _copper_layers(ground) != {source_layer}:
+        raise PinoutError("ground", "ground pad must be SMD copper on the front source layer only")
     if signal.Padstack().Mode() != pcbnew.PADSTACK.MODE_NORMAL:
-        raise PinoutError("signal", "signal pad must use KiCad's ordinary padstack, with one land size on every layer")
+        raise SourceGeometryError("signal pad must use KiCad's ordinary padstack, with one land size on every layer")
     if signal.GetShape(source_layer) != pcbnew.PAD_SHAPE_CIRCLE:
-        raise PinoutError("signal", "signal pad must have a circular land")
+        raise SourceGeometryError("signal pad must have a circular land")
     size = signal.GetSize(source_layer)
     if size.x != size.y or size.x <= 0:
-        raise PinoutError("signal", "noncircular signal land is unsupported")
+        raise SourceGeometryError("noncircular signal land is unsupported")
     land = pcbnew.ToMM(size.x)
     drill = None
     if mount == "PTH":
         if not {pcbnew.F_Cu, pcbnew.B_Cu} <= _copper_layers(signal):
-            raise PinoutError("signal", "through-hole signal pad must pass through the whole board")
+            raise SourceGeometryError("through-hole signal pad must pass through the whole board")
         if signal.GetUnconnectedLayerMode() != pcbnew.UNCONNECTED_LAYER_MODE_REMOVE_EXCEPT_START_AND_END:
-            raise PinoutError("signal", "through-hole signal pad must be set to remove unused layers and keep start and end")
+            raise SourceGeometryError("through-hole signal pad must be set to remove unused layers and keep start and end")
         hole = signal.GetDrillSize()
         if signal.GetDrillShape() != pcbnew.PAD_DRILL_SHAPE_CIRCLE or hole.x != hole.y or hole.x <= 0:
-            raise PinoutError("signal", "PTH signal requires a circular plated hole")
+            raise SourceGeometryError("PTH signal requires a circular plated hole")
         drill = pcbnew.ToMM(hole.x)
         if land <= drill:
-            raise PinoutError("signal", "PTH minimum signal land must exceed plated-hole diameter")
+            raise SourceGeometryError("PTH minimum signal land must exceed plated-hole diameter")
     elif _copper_layers(signal) != {source_layer}:
-        raise PinoutError("signal", "SMD signal must have copper on the front source layer only")
-    if ground.GetAttribute() != pcbnew.PAD_ATTRIB_SMD or _copper_layers(ground) != {source_layer}:
-        raise PinoutError("ground", "ground pad must be SMD copper on the front source layer only")
+        raise SourceGeometryError("SMD signal must have copper on the front source layer only")
     for item in footprint.GraphicalItems():
         if pcbnew.IsCopperLayer(item.GetLayer()):
-            raise RFError("unclassified base-footprint copper graphics require librarian review")
+            raise SourceGeometryError("unclassified base-footprint copper graphics require librarian review")
     syntax = _sexpr(data.decode("utf-8"))
     matching = [node for node in syntax if isinstance(node, list) and len(node) > 1
                 and node[0] == "pad" and node[1] == ground_pad]
     annulus = _annulus(matching[0]) if len(matching) == 1 else None
     if annulus is None:
-        raise PinoutError("ground", "ground pad must be one annular (donut) pad drawn as a single unfilled custom circle")
+        raise SourceGeometryError("ground pad must be one annular (donut) pad drawn as a single unfilled custom circle")
     if math.hypot(*annulus["at"]) > 1e-6:
-        raise PinoutError("ground", "the annular ground pad must be centred on the signal pad")
+        raise SourceGeometryError("the annular ground pad must be centred on the signal pad")
     _solid_zone_connection(ground, footprint)
     if source.read_bytes() != data:
         raise RFError("base source changed during inspection; select it again")

@@ -19,11 +19,13 @@ plugin.
    Open and Duplicate act on. Duplicate writes and opens a named copy.
 2. The **Library folder** tab shows the save location. It starts in
    **RF Transitions** under Documents and remembers the folder you choose.
-3. Select the front-authored connector footprint in the existing editor,
-   choose its mounting side and enter the recipe parameters. Pinout defaults
-   to pad 1 for signal and pad 2 for ground. Choose **Validate / Preview**
+3. On **Connector**, find the specified footprint in KiCad’s enabled global
+   or project footprint libraries and choose its mounting side. **Pinout**
+   defaults to signal pad 1 and ground pad 2. If either mapping fails,
+   click its blue-box finding to open Pinout and choose the intended pad.
+4. Enter the recipe parameters in the JSON editor. Choose **Validate / Preview**
    to inspect the geometry. The editor uses millimetres.
-4. Use toolbar **Save** to write the transition into the library. A new
+5. Use toolbar **Save** to write the transition into the library. A new
    transition appears in the list after its first successful save. Confirm
    before replacing different content. An unchanged file keeps its timestamp.
 

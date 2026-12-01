@@ -1,22 +1,25 @@
-"""KiCad entry point and Transitions Library for the GPPO RF Transition Designer."""
+"""KiCad entry point for the GPPO RF Transition Designer."""
 
 from datetime import datetime
 import hashlib
 import json
 import os
 from pathlib import Path
+from threading import Thread
 
 import pcbnew
 import wx
 from wx.lib.wordwrap import wordwrap
 
+from .catalog import connector_scan
+from .connector import ConnectorPage
 from .editor import RFRecipeEditor
 from .kicad_ui import icons
 from .kicad_ui.appearance import ui_palette
 from .kicad_ui.shell import SteppedDialog, Toolbar, UnitButton
 from .kicad_ui.status import DONE, MISSING, OPTIONAL, Line
 from .kicad_ui.tables import FilteredTable
-from .model import (RFError, RFExistsError, artifact_path, canonical, capability_report,
+from .model import (RFError, RFExistsError, artifact_path, canonical, capability_report, copper_layers,
                     default_recipe, list_library, load_artifact, make_artifact, recipe_warnings,
                     save_artifact)
 
@@ -24,7 +27,7 @@ from .model import (RFError, RFExistsError, artifact_path, canonical, capability
 TITLE = "GPPO RF Transition Designer"
 STEPS = ("Transitions Library", "Connector", "Layers", "Transition")
 DESCRIPTIONS = ("Open a transition or create one in this library.",
-                "Choose an approved connector footprint.",
+                "Select the specified connector footprint and mounting side.",
                 "Set the copper layer count and physical signal exit in the recipe.",
                 "Edit the transition recipe and preview its geometry.")
 COLUMNS = (
@@ -104,7 +107,7 @@ class ReplaceTransitionDialog(wx.Dialog):
 class RFDesignerDialog(SteppedDialog):
     """Browse saved transitions and keep the current recipe open independently."""
 
-    def __init__(self, parent=None, *, config=None):
+    def __init__(self, parent=None, *, config=None, connector_catalog=None):
         super().__init__(parent, title=TITLE, style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
         self.config = config if config is not None else self.user_config()
         documents = Path(wx.StandardPaths.Get().GetDocumentsDir())
@@ -116,16 +119,25 @@ class RFDesignerDialog(SteppedDialog):
         self.active_path = None
         self.saved_artifact = None
         self.saved_draft = None
+        self.source_defaults_applied = False
         self.candidate = None
         self.validation_error = None
         self.catalog = {}
+        self.connector_catalog = connector_catalog
+        self.connector_scan_started = False
+        self.connector_scan_running = False
         self.current_step = 0
         self.messages = wx.TextCtrl(self, style=wx.TE_MULTILINE | wx.TE_READONLY)
         toolbar = self.build_toolbar()
         self.build_shell(toolbar, STEPS, (), DESCRIPTIONS[0], self.select_step, self.go_to_finding,
                          messages=self.messages, identity=self.build_identity,
-                         guidance_sizes=[(description, 1) for description in DESCRIPTIONS])
+                         guidance_sizes=list(zip(DESCRIPTIONS, (1, 2, 1, 1))))
         self.build_library(self.pages[0])
+        connector_page = self.pages[1]
+        connector_page.SetScrollRate(0, 0)
+        self.connector = ConnectorPage(connector_page, self.TAB_INSET, self.connector_changed, self.log)
+        self.connector.notebook.Bind(wx.EVT_NOTEBOOK_PAGE_CHANGED, self.connector_tab_changed)
+        connector_page.GetSizer().Add(self.connector, 1, wx.EXPAND)
         self.Layout()
         editor_page = self.pages[-1]
         self.recipe_editor = RFRecipeEditor(editor_page, self.refresh_draft, self.validate_preview)
@@ -157,7 +169,7 @@ class RFDesignerDialog(SteppedDialog):
         toolbar.separator()
         self.save_button = toolbar.action(self.bitmaps["save"], "Save transition", self.save_transition)
         toolbar.separator()
-        self.reload_button = toolbar.action(self.bitmaps["reload"], "Refresh libraries", self.refresh_catalog)
+        self.reload_button = toolbar.action(self.bitmaps["reload"], "Refresh libraries", self.refresh_libraries)
         toolbar.separator()
         self.unit_button = UnitButton(toolbar, {unit: self.bitmaps[name]
                                                 for unit, name in UnitButton.ICONS.items()},
@@ -300,11 +312,69 @@ class RFDesignerDialog(SteppedDialog):
         self.open_button.Enable(path is not None)
         self.duplicate_button.Enable(path is not None)
 
+    def refresh_libraries(self, event=None):
+        self.refresh_catalog()
+        if self.connector_scan_started:
+            self.refresh_connectors()
+
+    def refresh_connectors(self):
+        if self.connector_scan_running:
+            return
+        self.connector_scan_started = self.connector_scan_running = True
+        self.connector.set_catalog_status("")
+        self.refresh_draft()
+
+        def scan(provider, finish):
+            try:
+                entries = provider()
+            except (OSError, ValueError, RuntimeError) as error:
+                finish([], error)
+            else:
+                finish(entries, None)
+
+        if self.connector_catalog is not None:
+            scan(self.connector_catalog, self.finish_connector_scan)
+            return
+        try:
+            provider = connector_scan()
+        except (OSError, ValueError, RuntimeError) as error:
+            self.finish_connector_scan([], error)
+            return
+        Thread(target=scan, args=(provider, lambda *args: wx.CallAfter(self.finish_connector_scan, *args)),
+               daemon=True).start()
+
+    def finish_connector_scan(self, entries, error):
+        if not self or self.IsBeingDeleted():
+            return
+        self.connector_scan_running = False
+        if error:
+            self.log(f"Could not read the footprint libraries\n{error}")
+            self.connector.set_catalog_status("Could not read footprint libraries.")
+        else:
+            self.connector.set_entries(entries)
+            self.connector.set_catalog_status("" if entries else "No footprints in the enabled libraries.")
+        self.refresh_draft()
+
+    def connector_changed(self):
+        editor = self.recipe_editor
+        if self.connector.part and not self.source_defaults_applied:
+            editor.apply_source_defaults(self.connector.part)
+            self.source_defaults_applied = True
+        editor.recipe["dependencies"]["base_part"] = self.connector.part
+        editor.changed()
+        if self.connector.geometry_error:
+            editor.show_error(self.connector.geometry_error)
+
     def show_step(self, index):
+        self.spotlight.stop()
         self.current_step = index = max(0, min(index, len(STEPS) - 1))
         self.step_list.SetSelection(index)
-        # The existing authoring controls share one editor until their own pages are built.
-        self.book.SetSelection(0 if index == 0 else len(STEPS) - 1)
+        # Layers and Transition still share the recipe editor.
+        self.book.SetSelection(index if index < 2 else len(STEPS) - 1)
+        if index == 1 and not self.connector_scan_started:
+            self.refresh_connectors()
+        if index == 1:
+            wx.CallAfter(self.connector.fit_notebook)
         if index >= 2:
             self.recipe_editor.pages.SetSelection(0)
         self.previous_button.Enable(index > 0)
@@ -314,18 +384,23 @@ class RFDesignerDialog(SteppedDialog):
     def select_step(self, event):
         self.show_step(event.GetSelection())
 
+    def connector_tab_changed(self, event):
+        self.spotlight.stop()
+        event.Skip()
+
     def go_to_finding(self, index, line):
         if self.current_step == 0:
             self.library_notebook.SetSelection(0)
             self.table.results.SetFocus()
         elif self.current_step == 1:
-            if self.recipe_editor.finding_control is not None:
-                self.recipe_editor.open_source_finding(None)
-            else:
-                self.recipe_editor.source_button.SetFocus()
+            target = self.connector.finding_target(index)
+            self.spotlight.show(target)
         else:
             self.recipe_editor.pages.SetSelection(0)
-            self.recipe_editor.editor.SetFocus()
+            if self.current_step == 3 and self.connector.geometry_error:
+                self.spotlight.show(self.recipe_editor.report)
+            else:
+                self.recipe_editor.editor.SetFocus()
 
     def set_preview_unit(self, unit):
         self.unit_button.set_unit(unit)
@@ -351,7 +426,7 @@ class RFDesignerDialog(SteppedDialog):
         for surface in self.library_surfaces:
             surface.SetBackgroundColour(palette.panel)
         self.wrap_folder()
-        self.recipe_editor.theme_source_status()
+        self.connector.apply_theme()
         self.Refresh()
 
     def system_colours_changed(self, event):
@@ -364,8 +439,10 @@ class RFDesignerDialog(SteppedDialog):
             parameters = canonical(json.loads(editor.editor.GetValue()))
         except ValueError:
             parameters = editor.editor.GetValue()
-        return (parameters, editor.recipe["dependencies"]["base_part"], editor.source_finding,
-                editor.signal_pin.GetValue(), editor.ground_pin.GetValue(), editor.mount_side.GetSelection())
+        connector = self.connector
+        return (parameters, connector.part, connector.source_id,
+                str(connector.error or connector.geometry_error or ""),
+                connector.pinout_values, connector.side)
 
     @property
     def modified(self):
@@ -373,29 +450,49 @@ class RFDesignerDialog(SteppedDialog):
 
     def refresh_draft(self):
         self.candidate = self.validation_error = None
-        self.recipe_editor.Enable(bool(self.active_name))
-        if self.active_name:
-            editor = self.recipe_editor
+        active = bool(self.active_name)
+        editor = self.recipe_editor
+        editor.Enable(active)
+        self.connector.Enable(active)
+        params = {}
+        recipe_valid = False
+        source_error = self.connector.error or self.connector.geometry_error
+        if active:
             try:
                 if not capability_report(pcbnew.Version())["supported"]:
                     raise RFError("unsupported KiCad runtime")
-                if editor.source_finding:
-                    raise RFError(editor.source_finding)
-                parameters = json.loads(editor.editor.GetValue())
-                self.candidate = make_artifact({**editor.recipe, "parameters": parameters}, self.active_name)
+                params = json.loads(editor.editor.GetValue())
+                candidate = make_artifact({**editor.recipe, "parameters": params}, self.active_name)
+                recipe_valid = True
+                if source_error is None:
+                    self.candidate = candidate
             except (ValueError, KeyError, TypeError, OverflowError) as error:
                 self.validation_error = error
+            self.validation_error = source_error or self.validation_error
         modified = self.modified
         self.save_button.Enable(self.candidate is not None and modified)
-        has_source = self.recipe_editor.recipe["dependencies"]["base_part"] is not None
-        connector_status = (DONE if has_source and not self.recipe_editor.source_finding else MISSING)
-        states = [DONE if self.active_name else MISSING, connector_status,
-                  DONE if self.candidate else MISSING, DONE if self.candidate else MISSING]
-        if not self.active_name:
+        try:
+            layers = copper_layers(params["copper_layer_count"])
+            exit_layer = params["signal_layer"]
+            layer_status = DONE if type(exit_layer) is int and exit_layer in layers[1:-1] else MISSING
+        except (ValueError, KeyError, TypeError):
+            layer_status = MISSING
+        connector_lines = self.connector.checklist_lines()
+        connector_status = MISSING if any(line.status == MISSING for line in connector_lines) else DONE
+        transition_status = (MISSING if self.connector.geometry_error else DONE if recipe_valid
+                             else MISSING if self.connector.part else OPTIONAL)
+        states = [DONE if active else MISSING, connector_status, layer_status, transition_status]
+        if not active:
             states[1:] = [OPTIONAL] * 3
+            connector_lines = tuple(Line(OPTIONAL, line.label) for line in connector_lines)
+        if self.connector_scan_running and not self.connector.source_id:
+            connector_lines = (Line(OPTIONAL, "Reading footprint libraries…"), connector_lines[1])
         self.step_list.set_statuses(states)
-        labels = ("Transition chosen", "Approved connector", "Layer settings", "Recipe checked")
-        self.checklist.set_lines([Line(states[self.current_step], labels[self.current_step])])
+        transition_label = "Review source geometry" if self.connector.geometry_error else "Recipe checked"
+        labels = ("Transition chosen", "Approved connector", "Layer settings", transition_label)
+        lines = connector_lines if self.current_step == 1 else (
+            Line(states[self.current_step], labels[self.current_step]),)
+        self.checklist.set_lines(lines)
         self.describe_step(STEPS[self.current_step], DESCRIPTIONS[self.current_step])
         self.step_list.GetParent().Layout()
         state = ("—" if not self.active_name else "New · unsaved" if self.saved_artifact is None
@@ -421,7 +518,11 @@ class RFDesignerDialog(SteppedDialog):
         self.active_name = name
         self.active_path = path
         self.saved_artifact = artifact
-        self.recipe_editor.set_recipe(artifact["recipe"] if artifact else default_recipe())
+        recipe = artifact["recipe"] if artifact else default_recipe()
+        self.recipe_editor.set_recipe(recipe)
+        part = recipe["dependencies"]["base_part"]
+        self.connector.set_part(part)
+        self.source_defaults_applied = part is not None
         self.recipe_editor.show_capabilities()
         self.saved_draft = self.draft() if artifact else None
         self.table.set_active(path)
@@ -513,7 +614,7 @@ class RFDesignerDialog(SteppedDialog):
         artifact = self.candidate
         target = artifact_path(self.library_folder, self.active_name)
         try:
-            source = self.recipe_editor.base_path
+            source = self.connector.base_path
             if source:
                 expected = artifact["recipe"]["dependencies"]["base_part"]["sha256"]
                 if hashlib.sha256(source.read_bytes()).hexdigest() != expected:
@@ -540,10 +641,15 @@ class RFDesignerDialog(SteppedDialog):
             if isinstance(event, wx.CloseEvent):
                 event.Veto()
             return
+        self.spotlight.stop()
         if self.IsModal():
             self.EndModal(wx.ID_CLOSE)
         else:
             self.Destroy()
+
+    def Destroy(self):
+        self.spotlight.stop()
+        return super().Destroy()
 
 
 class GPPORFTransitionDesignerPlugin(pcbnew.ActionPlugin):
