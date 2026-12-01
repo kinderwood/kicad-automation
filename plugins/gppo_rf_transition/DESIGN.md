@@ -83,9 +83,8 @@ Status. Give the name the strongest emphasis and the state the next strongest.
    before signal tuning. **Use base** keeps that feature as drawn. A numeric
    entry specifies the finished signal copper diameter on that layer. The ground via pad diameter comes from the
    ground via stack. Enclose the tabbed editor in a native static box labeled
-   **Transition definition** on the left. On the right, place the plan
-   above the cross-section inside one native static box labeled **Transition
-   preview**. Follow Workflow’s **Define RF gangs** step for the group border,
+   **Transition definition** on the left. On the right, stack two native static boxes, **Plan view** above
+   **Cross-section**. Each contains its own controls and drawing. Follow Workflow’s **Define RF gangs** step for the group border,
    8 px inset and 8 px gap between panes. Keep both drawings in place on
    all four tabs. Align both edges of the Channel width readout with the
    Trace width field above it.
@@ -97,8 +96,13 @@ Status. Give the name the strongest emphasis and the state the next strongest.
    its opposing ground disc as applicable. The plan view displays one opaque
    layer at a time. Offer optional dimensions for via hole and pad, antipad,
    signal width, ground gap, channel width, ring diameter, via diameter and
-   pad. Flat and realistic cross-section rendering are preferred view options
-   if both can be supported.
+   pad. Use two mutually exclusive radio buttons for the cross-section: **Flat**
+   first and selected on opening, then **Realistic**. Both modes show the
+   same geometry. On the exit layer, draw the trace and its clearance through
+   the right edge of the plan. In the longitudinal cross-section, draw the
+   signal continuously to the same edge. This continuation represents the
+   adjoining board route. The saved exit length still ends at the handoff.
+   [Realistic view](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=583-2)
 
 Transitions Library and Connector both use the
 [family sizing rules for browsing tables](../../docs/plugin-ui.md#size-the-stepped-shell-and-browsing-tables).
