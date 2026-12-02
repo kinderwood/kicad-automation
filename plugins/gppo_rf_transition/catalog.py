@@ -52,18 +52,19 @@ def _pad_summary(path, mtime_ns, size):
     return kind or "—", tuple(numbers)
 
 
-def _parts(libraries):
+def _parts(nickname, directory, cancelled):
     parts = []
-    for nickname, directory in libraries.items():
-        for source in directory.glob("*.kicad_mod"):
-            if not source.is_file():
-                continue
-            try:
-                stat = source.stat()
-                pin_type, pads = _pad_summary(source, stat.st_mtime_ns, stat.st_size)
-            except (OSError, ValueError, TypeError):
-                pin_type, pads = "—", ()
-            parts.append(ConnectorPart(source, nickname, source.stem, pin_type, pads))
+    for source in directory.glob("*.kicad_mod"):
+        if cancelled.is_set():
+            break
+        if not source.is_file():
+            continue
+        try:
+            stat = source.stat()
+            pin_type, pads = _pad_summary(source, stat.st_mtime_ns, stat.st_size)
+        except (OSError, ValueError, TypeError):
+            pin_type, pads = "—", ()
+        parts.append(ConnectorPart(source, nickname, source.stem, pin_type, pads))
     return sorted(parts, key=lambda part: (part.name.casefold(), part.library.casefold(), part.library_id))
 
 
@@ -110,8 +111,8 @@ def _library_table(table, expand, overrides, visited, findings):
     return libraries
 
 
-def connector_scan():
-    """Resolve KiCad URIs on the UI thread; return a disk-only scanner for the worker."""
+def connector_libraries():
+    """Resolve KiCad URIs on the UI thread; defer reading footprints until a library is chosen."""
     settings = Path(pcbnew.SETTINGS_MANAGER.GetUserSettingsPath())
     board = pcbnew.GetBoard()
     project = board.GetProject() if board else None
@@ -141,4 +142,4 @@ def connector_scan():
 
     for message in findings:
         logging.getLogger(__name__).warning("%s", message)
-    return partial(_parts, libraries)
+    return {name: partial(_parts, name, path) for name, path in libraries.items()}

@@ -1,6 +1,7 @@
 """RF connector browsing against active native KiCad library tables."""
 import json
 from pathlib import Path
+from threading import Event
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
@@ -39,13 +40,16 @@ class ConnectorCatalogTests(unittest.TestCase):
             runtime.SETTINGS_MANAGER.GetUserSettingsPath.return_value = str(root)
             runtime.GetBoard.return_value.GetFileName.return_value = str(project / "demo.kicad_pcb")
             runtime.ResolveUriByEnvVars.side_effect = lambda value, _: value.replace("${KIPRJMOD}", str(project))
-            with patch.object(catalog, "pcbnew", runtime):
-                scan = catalog.connector_scan()
-            part, = scan()
+            with patch.object(catalog, "pcbnew", runtime), patch.object(catalog, "_pad_summary") as summary:
+                scanners = catalog.connector_libraries()
+                self.assertEqual(set(scanners), {"Production"})
+                summary.assert_not_called()
+                scan = scanners["Production"]
+            part, = scan(Event())
             self.assertEqual((part.library_id, part.path, part.pin_type, part.pads),
                              ("Production:Specified", source, "Through-hole", ("S", "G")))
             source.write_text('(footprint "Specified" (pad "SIG" smd circle (at 0 0)))')
-            part, = scan()
+            part, = scan(Event())
             self.assertEqual((part.pin_type, part.pads), ("SMD", ("SIG",)))
 
     def test_global_table_works_without_an_open_project(self):
@@ -61,5 +65,5 @@ class ConnectorCatalogTests(unittest.TestCase):
             runtime.SETTINGS_MANAGER.GetUserSettingsPath.return_value = tmp
             runtime.GetBoard.return_value = None
             with patch.object(catalog, "pcbnew", runtime), patch.dict("os.environ", CUSTOM_RF=tmp):
-                part, = catalog.connector_scan()()
+                part, = catalog.connector_libraries()["RF"](Event())
             self.assertEqual((part.library_id, part.pin_type, part.pads), ("RF:Mystery", "—", ()))

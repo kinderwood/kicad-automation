@@ -5,13 +5,13 @@ import hashlib
 from math import ceil
 import os
 from pathlib import Path
-from threading import Thread
+from threading import Event, Thread
 
 import pcbnew
 import wx
 from wx.lib.wordwrap import wordwrap
 
-from .catalog import connector_scan
+from .catalog import connector_libraries
 from .connector import ConnectorPage
 from .editor import RFRecipeEditor
 from .kicad_ui import icons
@@ -141,6 +141,8 @@ class RFDesignerDialog(SteppedDialog):
         self.diagnostics = ()
         self.catalog = {}
         self.connector_catalog = connector_catalog
+        self.library_scanners = {}
+        self.scan_cancel = Event()
         self.connector_scan_started = False
         self.connector_scan_running = False
         self.current_step = 0
@@ -155,6 +157,7 @@ class RFDesignerDialog(SteppedDialog):
         connector_page = self.pages[1]
         connector_page.SetScrollRate(0, 0)
         self.connector = ConnectorPage(connector_page, self.TAB_INSET, self.connector_changed, self.log)
+        self.connector.table.filters["library"].Bind(wx.EVT_CHOICE, self.load_connector_library)
         self.connector.notebook.Bind(wx.EVT_NOTEBOOK_PAGE_CHANGED, self.tab_changed)
         connector_page.GetSizer().Add(self.connector, 1, wx.EXPAND)
         layers_page = self.pages[2]
@@ -341,42 +344,64 @@ class RFDesignerDialog(SteppedDialog):
             self.refresh_connectors()
 
     def refresh_connectors(self):
-        if self.connector_scan_running:
-            return
-        self.connector_scan_started = self.connector_scan_running = True
-        self.connector.set_catalog_status("")
-        self.refresh_draft()
-
-        def scan(provider, finish):
-            try:
-                entries = provider()
-            except (OSError, ValueError, RuntimeError) as error:
-                finish([], error)
-            else:
-                finish(entries, None)
-
-        if self.connector_catalog is not None:
-            scan(self.connector_catalog, self.finish_connector_scan)
-            return
+        self.connector_scan_started = True
+        choice = self.connector.table.filters["library"]
+        selected = choice.GetStringSelection() if choice.GetSelection() > 0 else ""
+        if not selected and self.connector.source_id:
+            selected = self.connector.source_id.partition(":")[0]
         try:
-            provider = connector_scan()
+            self.library_scanners = (self.connector_catalog or connector_libraries)()
         except (OSError, ValueError, RuntimeError) as error:
-            self.finish_connector_scan([], error)
-            return
-        Thread(target=scan, args=(provider, lambda *args: wx.CallAfter(self.finish_connector_scan, *args)),
-               daemon=True).start()
-
-    def finish_connector_scan(self, entries, error):
-        if not self or self.IsBeingDeleted():
-            return
-        self.connector_scan_running = False
-        if error:
+            self.library_scanners = {}
             self.log(f"Could not read the footprint libraries\n{error}")
-            self.connector.set_catalog_status("Could not read footprint libraries.")
-        else:
-            self.connector.set_entries(entries)
-            self.connector.set_catalog_status("" if entries else "No footprints in the enabled libraries.")
+        names = sorted(self.library_scanners, key=str.casefold)
+        self.connector.table.set_filter_choices("library", ["Choose library", *names])
+        if selected in self.library_scanners:
+            choice.SetStringSelection(selected)
+        self.load_connector_library()
+
+    def load_connector_library(self, event=None):
+        self.scan_cancel.set()
+        cancelled = self.scan_cancel = Event()
+        choice = self.connector.table.filters["library"]
+        library = choice.GetStringSelection() if choice.GetSelection() > 0 else None
+        self.connector_scan_running = library in self.library_scanners
+        self.connector.set_entries([])
+        self.connector.set_catalog_status("Loading footprints…" if self.connector_scan_running else
+                                          "" if self.library_scanners else "No enabled footprint libraries.")
         self.refresh_draft()
+        if not self.connector_scan_running:
+            return
+        provider = self.library_scanners[library]
+
+        def finish(entries, error):
+            if cancelled.is_set() or not self or self.IsBeingDeleted():
+                return
+            self.connector_scan_running = False
+            if error:
+                self.log(f"Could not read {library}\n{error}")
+                self.connector.set_catalog_status("Could not read footprints.")
+            else:
+                self.connector.set_entries(entries)
+                self.connector.set_catalog_status("" if entries else "No footprints in this library.")
+            self.refresh_draft()
+
+        def scan():
+            try:
+                entries, error = provider(cancelled), None
+            except (OSError, ValueError, RuntimeError) as exc:
+                entries, error = [], exc
+            if cancelled.is_set():
+                return
+            if self.connector_catalog is None:
+                wx.CallAfter(finish, entries, error)
+            else:
+                finish(entries, error)
+
+        if self.connector_catalog is None:
+            Thread(target=scan, daemon=True).start()
+        else:
+            scan()
 
     def connector_changed(self):
         connector = self.connector
@@ -700,6 +725,11 @@ class RFDesignerDialog(SteppedDialog):
         self.signal_layer = params["signal_layer"]
         part = self.recipe["dependencies"]["base_part"]
         self.connector.set_part(part)
+        if part and self.connector_scan_started:
+            library = part["part_id"].partition(":")[0]
+            choice = self.connector.table.filters["library"]
+            if choice.GetStringSelection() != library and choice.SetStringSelection(library):
+                self.load_connector_library()
         self.source_defaults_applied = part is not None
         self.saved_draft = self.draft() if artifact else None
         self.table.set_active(path)
@@ -832,6 +862,7 @@ class RFDesignerDialog(SteppedDialog):
             self.Destroy()
 
     def Destroy(self):
+        self.scan_cancel.set()
         self.spotlight.stop()
         return super().Destroy()
 

@@ -41,7 +41,8 @@ Status. Give the name the strongest emphasis and the state the next strongest.
    a new name immediately, adds its row and opens the copy after the write
    succeeds. Keep the current edits safe when switching files.
 2. **Connector.** Locate the specified footprint. Bold the assigned connector across the whole row.
-   Search by footprint name and filter by library and signal pin type, with
+   Choose a library in the first column. Search by footprint name in the second
+   and filter by signal pin type in the third, with
    each control beneath its column heading. **Pinout** holds the
    signal and ground mapping, defaulting to pads 1 and 2. Use a green check for
    a validated mapping, a red X for a failed mapping and a grey dash when
@@ -121,8 +122,8 @@ prevents drawing a feature, omit the dependent geometry and keep the rest visibl
 Fit the transition to the canvas. Show one opaque physical layer on a dark
 drawing surface in both application themes. The layer selector, caret buttons
 and Layers table select the same layer. Dimensions can be turned on or off.
-Show sizes for the signal hole and pad, antipad, trace, ground gap, channel,
-ring diameter, and ground via hole and pad. On the exit layer, continue the
+Label the signal and ground diameters **Sig pad**, **Sig hole**, **Gnd pad**
+and **Gnd hole**, each with ⌀. Also show antipad, trace, ground gap, channel and ring diameter. On the exit layer, continue the
 trace and its clearance to the right edge. This depicts the adjoining board
 route. The saved trace and clearance corridor end at the handoff.
 [Dimensions and physical-layer examples](https://www.figma.com/design/0AlFgdUMXXgdWwcJDLmx7l?node-id=632-744)
@@ -190,7 +191,8 @@ cross-section. Draw the signal path again once the user chooses a valid exit.
 ### Current implementation
 
 Transitions Library and Connector use the shared shell and filtered table.
-Connector lists footprints in enabled local KiCad libraries. Project library
+Connector lists enabled local KiCad libraries first. It reads footprints only in
+the chosen library. Reopening an assigned connector selects its library. Project library
 nicknames take precedence over global ones. Filtering preserves the assigned
 source. Pad choices include the current assignment even when it is missing
 from the selected footprint. Source geometry that the recipe cannot capture

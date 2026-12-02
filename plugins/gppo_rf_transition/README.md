@@ -2,7 +2,7 @@
 
 The GPPO RF Transition Designer is an independent KiCad ActionPlugin for
 librarians to author reusable transition geometry from approved connector
-footprints. Version **0.8.7** is a testing build. Supported KiCad versions run
+footprints. Version **0.8.8** is a testing build. Supported KiCad versions run
 from **10.0.0 through 10.0.8**, with automated validation at both endpoints.
 
 Install the built package for this plugin through PCM. For a manual installation,
@@ -19,8 +19,8 @@ plugin.
    Open and Duplicate act on. Duplicate writes and opens a named copy.
 2. The **Library folder** tab shows the save location. It starts in
    **RF Transitions** under Documents and remembers the folder you choose.
-3. On **Connector**, find the specified footprint in KiCad’s enabled global
-   or project footprint libraries. The assigned connector appears in bold. **Pinout** defaults to signal pad 1 and
+3. On **Connector**, choose an enabled global or project library in the first
+   column, then find the footprint by name or signal pin type. The assigned connector appears in bold. **Pinout** defaults to signal pad 1 and
    ground pad 2. The checklist shows the mapping result after you choose a
    footprint. Click a failed mapping to open Pinout and choose the intended pad.
 4. On **Layers**, choose the mount side, copper layer count and signal exit.

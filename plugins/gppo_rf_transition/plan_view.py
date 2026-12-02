@@ -178,9 +178,9 @@ def _dimensions(graphics, width, height, font, unit, scale, antipad, pad, hole,
         label(size("Antipad", antipad, True), height * .135, (cx - dr, cy - dr))
     if pad:
         dr = pad / 2 * scale / math.sqrt(2)
-        label(size("Pad", pad, True), height * .135, (cx + dr, cy - dr), right=True)
+        label(size("Sig pad", pad, True), height * .135, (cx + dr, cy - dr), right=True)
     if hole:
-        label(size("Hole", hole, True), height * .224, (cx + 2, cy - 2), right=True)
+        label(size("Sig hole", hole, True), height * .224, (cx + 2, cy - 2), right=True)
     if ground_vias and ring_radius:
         label(size("Ring", 2 * ring_radius, True), cy, (width * .221, cy), dot=False)
         graphics.SetPen(line)
@@ -198,9 +198,9 @@ def _dimensions(graphics, width, height, font, unit, scale, antipad, pad, hole,
         px, py = cx + x * scale, cy - y * scale
         if via["diameter"]:
             dr = via["diameter"] / 2 * scale / math.sqrt(2)
-            label(size("Via pad", via["diameter"], True), height * .79, (px - dr, py - dr))
+            label(size("Gnd pad", via["diameter"], True), height * .79, (px - dr, py - dr))
         if via["drill"]:
-            label(size("Via hole", via["drill"], True), height * .88, (px, py))
+            label(size("Gnd hole", via["drill"], True), height * .88, (px, py))
 
     if channel:
         x = width * .728

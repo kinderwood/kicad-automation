@@ -1165,7 +1165,7 @@ class RFNativeTests(unittest.TestCase):
             config = wx.FileConfig(localFilename=str(library / "config"), style=wx.CONFIG_USE_LOCAL_FILE)
             config.Write("library_folder", str(library))
             source = rf.save_artifact(library, rf.make_artifact(rf.default_recipe(smd_part()), "live"))
-            dialog = RFDesignerDialog(config=config, connector_catalog=lambda: [])
+            dialog = RFDesignerDialog(config=config, connector_catalog=lambda: {})
             editor = dialog.recipe_editor
             try:
                 dialog.Show()
@@ -1257,7 +1257,8 @@ class RFNativeTests(unittest.TestCase):
                        ConnectorPart(pth, "Other", "standard", "Through-hole", ("1", "2")),
                        ConnectorPart(invalid, "Other", "geometry", "Through-hole", ("1", "2")),
                        ConnectorPart(standard_smd, "Other", "standard-smd", "SMD", ("1", "2"))]
-            provider = lambda: entries
+            provider = lambda: {name: lambda cancel, name=name: [e for e in entries if e.library == name]
+                                for name in ("Other", "Approved alias")}
             library = root / "transitions"
             config = wx.FileConfig(localFilename=str(root / "config"), style=wx.CONFIG_USE_LOCAL_FILE)
             config.Write("library_folder", str(library))
@@ -1271,7 +1272,7 @@ class RFNativeTests(unittest.TestCase):
                 dialog.show_step(1)
                 app.Yield()
                 self.assertEqual(dialog.book.GetSelection(), 1)
-                self.assertEqual(connector.table.results.GetItemCount(), 4)
+                self.assertEqual(connector.table.results.GetItemCount(), 0)
                 self.assertFalse(dialog.layers.mount_side.IsShownOnScreen())
                 self.assertEqual(dialog.layers.mount_side.GetStringSelection(), "Front")
                 self.assertEqual(dialog.checklist.lines[1].status, OPTIONAL)
@@ -1367,7 +1368,7 @@ class RFNativeTests(unittest.TestCase):
                 self.assertEqual(dialog.checklist.lines[1].status, DONE)
                 self.assertEqual(dialog.checklist.lines[1].count, "default")
                 name_filter.SetValue("")
-                self.choose(connector.table.filters["library"], "All libraries")
+                self.assertEqual(connector.table.filters["library"].GetStringSelection(), "Other")
                 self.choose(connector.table.filters["pin_type"], "All pin types")
                 self.assertEqual(connector.table.selected_key, pinned["compatibility"]["part_id"])
 
@@ -1448,7 +1449,7 @@ class RFNativeTests(unittest.TestCase):
             recipe = rf.default_recipe(pth_part(), 10, 5)
             recipe["parameters"]["clock_deg"] = 12.0
             source = rf.save_artifact(library, rf.make_artifact(recipe, "layers"))
-            dialog = RFDesignerDialog(config=config, connector_catalog=lambda: [])
+            dialog = RFDesignerDialog(config=config, connector_catalog=lambda: {})
             layers, editor = dialog.layers, dialog.recipe_editor
 
             def spin_to(count):
@@ -1572,7 +1573,7 @@ class RFNativeTests(unittest.TestCase):
             source = rf.save_artifact(library, rf.make_artifact(recipe, "exact"))
             before_bytes = source.read_bytes()
             before_timestamp = source.stat().st_mtime_ns
-            dialog = RFDesignerDialog(config=config, connector_catalog=lambda: [])
+            dialog = RFDesignerDialog(config=config, connector_catalog=lambda: {})
             editor = dialog.recipe_editor
             preview, table = editor.preview, editor.layer_table
             try:
@@ -1736,7 +1737,7 @@ class RFNativeTests(unittest.TestCase):
             root = Path(temporary)
             config = wx.FileConfig(localFilename=str(root / "config"), style=wx.CONFIG_USE_LOCAL_FILE)
             config.Write("library_folder", str(root / "empty"))
-            dialog = RFDesignerDialog(config=config, connector_catalog=lambda: [])
+            dialog = RFDesignerDialog(config=config, connector_catalog=lambda: {})
             measurements = []
 
             def inspect():

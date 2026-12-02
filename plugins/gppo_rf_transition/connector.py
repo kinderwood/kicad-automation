@@ -12,8 +12,8 @@ from .native import PinoutError, SourceGeometryError, read_base_part
 
 
 COLUMNS = (
+    ("library", "Library", ("Choose library",)),
     ("name", "Footprint", "Search footprints"),
-    ("library", "Library", ("All libraries",)),
     ("pin_type", "Signal pin type", ("All pin types", "Through-hole", "SMD")),
 )
 
@@ -48,6 +48,7 @@ class ConnectorPage(wx.Panel):
         self.on_change = on_change
         self.on_log = on_log
         self.entries = {}
+        self.assigned_entry = None
         self.source_id = None
         self.base_path = None
         self.pinned_source_hash = None
@@ -130,10 +131,10 @@ class ConnectorPage(wx.Panel):
 
     def set_entries(self, entries):
         self.entries = {entry.library_id: entry for entry in entries}
-        libraries = sorted({entry.library for entry in entries}, key=str.casefold)
+        self.assigned_entry = self.entries.get(self.source_id, self.assigned_entry)
         rows = [(entry.library_id, {"name": entry.name, "library": entry.library, "pin_type": entry.pin_type})
                 for entry in entries]
-        self.table.set_rows(rows, filter_choices={"library": ["All libraries", *libraries]})
+        self.table.set_rows(rows)
         self.table.select_key(self.source_id)
         self.link_pinned_source()
         self.set_pad_choices(*self.pinout_values)
@@ -170,6 +171,7 @@ class ConnectorPage(wx.Panel):
     def set_part(self, part):
         self.part = part
         self.source_id = part["part_id"] if part else None
+        self.assigned_entry = self.entries.get(self.source_id)
         self.table.set_active(self.source_id)
         self.base_path = None
         self.pinned_source_hash = None
@@ -184,7 +186,7 @@ class ConnectorPage(wx.Panel):
 
     def link_pinned_source(self):
         """Resolve the reopened pinout only against its already-approved bytes."""
-        entry = self.entries.get(self.source_id)
+        entry = self.assigned_entry
         if self.base_path or not entry or not self.part:
             return
         try:
@@ -199,7 +201,7 @@ class ConnectorPage(wx.Panel):
         return self.signal_pad.GetStringSelection(), self.ground_pad.GetStringSelection()
 
     def set_pad_choices(self, signal, ground):
-        entry = self.entries.get(self.source_id)
+        entry = self.assigned_entry
         pads = entry.pads if entry else ((signal, ground) if self.part else ())
         for control, value in zip(self.pad_controls.values(), (signal, ground)):
             # Keep an invalid current identifier visible until the operator replaces it.
@@ -216,6 +218,7 @@ class ConnectorPage(wx.Panel):
         if key not in self.entries or (key == self.source_id and not recheck):
             return
         self.source_id = key
+        self.assigned_entry = self.entries[key]
         self.table.set_active(self.source_id)
         self.base_path = self.entries[key].path
         self.pinned_source_hash = None
@@ -267,7 +270,7 @@ class ConnectorPage(wx.Panel):
         if pin_issue:
             role = self.error.role
             value = self.pad_controls[role].GetStringSelection()
-            entry = self.entries.get(self.source_id)
+            entry = self.assigned_entry
             label = (f"{role.capitalize()} pad {value} missing" if entry and value not in entry.pads
                      else f"Review {role} pad")
             return connector, Line(MISSING, label)
