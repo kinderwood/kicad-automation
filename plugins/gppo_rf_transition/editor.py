@@ -7,6 +7,8 @@ import wx
 
 from .editor_controls import DASH, FieldMarker, LayerTable, NumericEntry, dimension_label
 from .kicad_ui.appearance import ui_palette
+from .kicad_ui.dimensions import DimensionInput
+from .kicad_ui.units import normalize_unit, parse_dimension
 from .kicad_ui.shell import SteppedDialog
 from .kicad_ui.status import MISSING
 from .kicad_ui.tables import TableTextCell
@@ -49,6 +51,7 @@ class RFRecipeEditor(wx.Panel):
         self.unit = "mil"
         self.fields, self.field_paths, self.field_marks = {}, {}, {}
         self.kinds, self.entries = {}, {}
+        self.dimensions = {}
         self.compact_grids = []
         self.compact = False
         self.layer_entries, self.inherited_units, self.layer_rows, self.problems = {}, {}, [], {}
@@ -82,7 +85,7 @@ class RFRecipeEditor(wx.Panel):
 
     def build_tabs(self):
         page = self.tab(SIGNAL_VIAS)
-        form = self.section(page, "Signal microvia", (84, 84))
+        form = self.section(page, "Signal microvia", (84, 84), reflow=True)
         self.add_field(form, SIGNAL_VIAS, "signal_via.drill", "Hole", "length", "Signal via hole")
         self.add_field(form, SIGNAL_VIAS, "signal_via.diameter", "Pad", "length", "Signal via pad")
 
@@ -157,12 +160,18 @@ class RFRecipeEditor(wx.Panel):
             control = wx.Choice(border, choices=list(choices))
             control.Bind(wx.EVT_CHOICE, lambda event: self.choice_changed(path, event))
         else:
-            control = wx.TextCtrl(border)
+            if kind == "length":
+                field = DimensionInput(border)
+                self.dimensions[path] = field
+                field.bind_changed(lambda event=None: self.dimension_committed(path, event))
+                control = field.text
+            else:
+                control = wx.TextCtrl(border)
             self.kinds[path] = (accessible or label, kind)
             control.Bind(wx.EVT_TEXT, lambda event: self.text_changed(path, event))
         control.SetName(accessible or label)
         control.SetMinSize((self.FromDIP(70), control.GetBestSize().height))
-        interior.Add(control, 1, wx.EXPAND | wx.ALL, self.FromDIP(1))
+        interior.Add(self.dimensions.get(path, control), 1, wx.EXPAND | wx.ALL, self.FromDIP(1))
         border.SetSizer(interior)
         work.Add(border, 1, wx.EXPAND)
         marker = FieldMarker(parent)
@@ -193,7 +202,7 @@ class RFRecipeEditor(wx.Panel):
 
     def notebook_resized(self, event):
         width = event.GetSize().width
-        compact = 0 < width < self.FromDIP(430)
+        compact = 0 < width < self.FromDIP(485)
         if compact != self.compact:
             self.compact = compact
             for layout in self.compact_grids:
@@ -218,7 +227,7 @@ class RFRecipeEditor(wx.Panel):
         self.part = self.recipe["dependencies"]["base_part"]
         self.mount_side = self.part.get("side", "front") if self.part else "front"
         self.count, self.exit_layer = settings["copper_layer_count"], settings["signal_layer"]
-        self.pth = bool(self.part and self.part.get("mount") == "PTH")
+        self.signal_type = self.part.get("mount") if self.part else None
         self.eligible = override_layers(self.part, self.count, self.exit_layer)
         self.selected_layer = None
         self.pending_layer = None
@@ -253,35 +262,58 @@ class RFRecipeEditor(wx.Panel):
             radius = default_recipe(part)["parameters"]["ground_ring"]["radius"]
             entry = NumericEntry.from_value(entry.label, entry.kind, radius, entry.unit)
             self.entries["ground_ring.radius"] = entry
-            self.fields["ground_ring.radius"].ChangeValue(entry.raw)
+            self.show_entry("ground_ring.radius", entry, True)
 
-    def set_context(self, part, copper_count, exit_layer, mount_side):
-        if (part, copper_count, exit_layer, mount_side) == (
-                self.part, self.count, self.exit_layer, self.mount_side):
+    def set_context(self, part, copper_count, exit_layer, mount_side, signal_type):
+        if (part, copper_count, exit_layer, mount_side, signal_type) == (
+                self.part, self.count, self.exit_layer, self.mount_side, self.signal_type):
             return
-        was_pth = self.pth
+        previous_type = self.signal_type
         self.part, self.count, self.exit_layer, self.mount_side = part, copper_count, exit_layer, mount_side
-        self.pth = bool(part and part.get("mount") == "PTH")
+        self.signal_type = signal_type
         context = dict(part, side=mount_side) if part else None
         self.eligible = override_layers(context, copper_count, exit_layer)
-        if self.pth != was_pth:
+        if self.signal_type != previous_type:
             self.update_modes()
 
     def update_modes(self):
         for path, entry in self.entries.items():
-            active = not (path.startswith("signal_via.") and self.pth)
-            control = self.fields[path]
-            control.Enable(active)
-            value = entry.raw if active else DASH
-            if control.GetValue() != value:
-                control.ChangeValue(value)
+            active = not (path.startswith("signal_via.") and self.signal_type != "SMD")
+            self.show_entry(path, entry, active)
         through = self.via_type.GetStringSelection() == "Through"
         self.pattern.SetItems([DASH] if through else list(PATTERNS))
         self.pattern.SetSelection(0 if through else list(PATTERNS.values()).index(self.ground_pattern))
         self.pattern.Enable(not through)
 
+    def show_entry(self, path, entry, active):
+        control = self.fields[path]
+        value = entry.raw if active else DASH
+        if path in self.dimensions:
+            field = self.dimensions[path]
+            field.Enable(active)
+            field.units.SetStringSelection(normalize_unit(entry.unit))
+            if active and not entry.invalid:
+                _, _, value = parse_dimension(entry.raw, entry.unit)
+        else:
+            control.Enable(active)
+        if control.GetValue() != value:
+            control.ChangeValue(value)
+
+    def dimension_committed(self, path, event):
+        field = self.dimensions[path]
+        entry = self.entries[path]
+        if event is None:
+            # Enter or blur normalized a suffix. Keep the exact value from typing.
+            self.entries[path] = replace(entry, raw=field.GetValue())
+        else:
+            unit = field.units.GetStringSelection()
+            if normalize_unit(entry.unit) != unit:
+                self.entries[path] = entry.with_text(field.GetValue(), unit)
+                self.on_edit()
+
     def text_changed(self, path, event):
-        new = self.entries[path].with_text(event.GetString())
+        unit = self.dimensions[path].units.GetStringSelection() if path in self.dimensions else None
+        new = self.entries[path].with_text(event.GetString(), unit)
         if new != self.entries[path]:
             self.entries[path] = new
             self.on_edit()
@@ -297,7 +329,7 @@ class RFRecipeEditor(wx.Panel):
 
     def active_entries(self):
         fields = {path: entry for path, entry in self.entries.items()
-                  if not (self.pth and path.startswith("signal_via."))}
+                  if not (self.signal_type != "SMD" and path.startswith("signal_via."))}
         for path, entry in self.effective_layer_entries().items():
             if self.layer_path_active(path):
                 fields[path] = entry
@@ -316,7 +348,7 @@ class RFRecipeEditor(wx.Panel):
 
     def draft_parameters(self):
         settings = deepcopy(self.recipe["parameters"])
-        if self.pth:
+        if self.signal_type != "SMD":
             settings["signal_via"] = None
         elif settings["signal_via"] is None:
             settings["signal_via"] = {}
@@ -429,9 +461,9 @@ class RFRecipeEditor(wx.Panel):
             if layer == self.geometry.get("disc_layer") and base is not None:
                 label = "Disc " + dimension_label(base, self.unit)
             elif base is not None:
-                via = not self.pth and layer != self.geometry.get("mount_layer")
+                via = self.signal_type == "SMD" and layer != self.geometry.get("mount_layer")
                 label = ("Via pad " if via else "Land ") + dimension_label(base, self.unit)
-            elif self.pth and row["hole"] is not None:
+            elif self.signal_type == "PTH" and row["hole"] is not None:
                 label = "Barrel " + dimension_label(row["hole"], self.unit)
             else:
                 label = DASH

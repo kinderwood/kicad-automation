@@ -1,6 +1,6 @@
 # Connector to Interposer Workflow
 
-Version **0.11.2**, testing release. Supports KiCad **10.0.0 through 10.0.8**.
+Version **0.11.3**, testing release. Supports KiCad **10.0.0 through 10.0.8**.
 Automated compatibility checks run on **10.0.0** and **10.0.8**. [Runtime evidence
 and limitations](../../docs/connector-interposer-implementation.md)
 

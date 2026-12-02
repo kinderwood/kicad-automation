@@ -1230,7 +1230,7 @@ class RFNativeTests(unittest.TestCase):
                 dialog.Destroy()
                 app.Yield()
 
-    @unittest.skipUnless(os.environ.get("DISPLAY"), "native wx connector requires a display")
+    @unittest.skipUnless(os.name == "nt" or os.environ.get("DISPLAY"), "native wx connector requires a display")
     def test_native_connector_selection_pinout_and_findings(self):
         import wx
         from gppo_rf_transition.catalog import ConnectorPart
@@ -1247,7 +1247,8 @@ class RFNativeTests(unittest.TestCase):
             pth = self.write_footprint(root / "Other.pretty", "standard", self.SIGNAL, self.GROUND)
             standard_smd = self.write_footprint(root / "Other.pretty", "standard-smd",
                                                smd_args.replace('"S"', '"1"'), self.GROUND)
-            invalid = self.write_footprint(root / "Other.pretty", "geometry", self.SIGNAL,
+            invalid_signal = self.SIGNAL.replace("0.508", "0.6096").replace("0.381", "0.4064")
+            invalid = self.write_footprint(root / "Other.pretty", "geometry", invalid_signal,
                                            self.GROUND.replace("(zone_connect 2)", "(zone_connect 1)"))
             entries = [ConnectorPart(smd, "Approved alias", "renumbered", "SMD", ("S", "G")),
                        ConnectorPart(pth, "Other", "standard", "Through-hole", ("1", "2")),
@@ -1383,6 +1384,13 @@ class RFNativeTests(unittest.TestCase):
                 self.assertEqual(connector.pinout_values, ("1", "2"))
                 self.assertFalse(dialog.save_button.IsEnabled())
                 dialog.show_step(3)
+                self.assertIsNone(editor.draft_parameters()["signal_via"])
+                for path in ("signal_via.drill", "signal_via.diameter"):
+                    self.assertFalse(editor.fields[path].IsEnabled())
+                    self.assertFalse(editor.dimensions[path].units.IsEnabled())
+                self.click_checklist_finding(dialog, "Review source geometry", MISSING)
+                self.assertTrue(dialog.messages.IsShown())
+                self.assertEqual(dialog.current_step, 3)
                 self.assertTrue(any("ground pad zone connection must be solid" in issue["message"]
                                     for issue in dialog.review["findings"]))
                 self.assertTrue(any(line.status == MISSING for line in dialog.checklist.lines))
@@ -1392,7 +1400,20 @@ class RFNativeTests(unittest.TestCase):
                 before = trace_width.GetValue()
                 connector.select_source("Other:standard-smd")
                 self.assertIsNone(connector.geometry_error)
+                self.assertTrue(editor.fields["signal_via.drill"].IsEnabled())
                 self.assertEqual(trace_width.GetValue(), before)
+                field = editor.dimensions["trace_width"]
+                field.text.SetValue("250 microns")
+                self.assertEqual(dialog.parameters["trace_width"], 0.25)
+                self.send_control_event(field.text, wx.EVT_TEXT_ENTER)
+                self.assertEqual((field.GetValue(), field.units.GetStringSelection()), ("250", "um"))
+                self.choose(field.units, "mil")
+                self.assertEqual(dialog.parameters["trace_width"], 6.35)
+                self.assertEqual(editor.dimensions["ground_pour_gap"].units.GetStringSelection(), "mil")
+                field.text.SetValue("-")
+                self.choose(field.units, "mm")
+                self.assertEqual(field.GetValue(), "-")
+                self.assertFalse(dialog.save_button.IsEnabled())
                 dialog.go_to_finding(1, dialog.checklist.lines[1])
                 self.assertIs(dialog.spotlight.target, connector.signal_pad)
             finally:

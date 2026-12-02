@@ -525,10 +525,11 @@ class RFDesignerDialog(SteppedDialog):
         self.connector.Enable(active)
         source_error = self.connector.error or self.connector.geometry_error
         part = self.connector.part if not source_error else None
-        editor.set_context(part, self.copper_layer_count, self.signal_layer, self.connector.side)
+        signal_type = part["mount"] if part else getattr(self.connector.geometry_error, "signal_type", None)
+        editor.set_context(part, self.copper_layer_count, self.signal_layer, self.connector.side, signal_type)
         params = {**editor.draft_parameters(), "copper_layer_count": self.copper_layer_count,
                   "signal_layer": self.signal_layer, "clock_deg": 0.0}
-        self.layers.set_values(params, self.connector.side, part["mount"] if part else None, active=active)
+        self.layers.set_values(params, self.connector.side, signal_type, active=active)
         review = {"payload": None, "findings": [], "warnings": [], "geometry": {}}
         if active:
             recipe = {**self.recipe, "dependencies": {"base_part": part}, "parameters": params}
@@ -537,8 +538,10 @@ class RFDesignerDialog(SteppedDialog):
             input_targets = {target for finding in input_findings for target in finding["targets"]}
             findings = []
             if source_error:
-                target = "source-geometry" if self.connector.geometry_error else "connector"
-                findings.append({"code": target, "message": str(source_error), "targets": ("connector",)})
+                if self.connector.geometry_error:
+                    findings.append({"code": "source-geometry", "message": str(source_error), "targets": ()})
+                else:
+                    findings.append({"code": "connector", "message": str(source_error), "targets": ("connector",)})
             if not capability_report(pcbnew.Version())["supported"]:
                 findings.append({"code": "runtime", "message": "Unsupported KiCad runtime", "targets": ()})
             findings.extend(input_findings)

@@ -14,6 +14,8 @@ from .model import RFError, capability_report
 class SourceGeometryError(RFError):
     """Pad roles resolved, but the recipe cannot represent this footprint’s geometry."""
 
+    signal_type = None
+
 
 class PinoutError(RFError):
     """An inspection finding associated with a specific pin control."""
@@ -155,6 +157,27 @@ def read_base_part(path, signal_pad="1", ground_pad="2", side="front",
     source_layer = pcbnew.F_Cu
     if ground.GetAttribute() != pcbnew.PAD_ATTRIB_SMD or _copper_layers(ground) != {source_layer}:
         raise PinoutError("ground", "ground pad must be SMD copper on the front source layer only")
+    try:
+        land, drill, annulus = _source_geometry(footprint, signal, ground, ground_pad, mount, data)
+    except SourceGeometryError as error:
+        error.signal_type = mount
+        raise
+    if source.read_bytes() != data:
+        raise RFError("base source changed during inspection; select it again")
+    return {"part_id": f"{source.parent.stem}:{source.stem}",
+            "sha256": hashlib.sha256(data).hexdigest(),
+            "source_filename": source.name, "approval": "librarian-approved",
+            "mount": mount, "side": side, "signal_pad": signal_pad,
+            "ground_pad": ground_pad, "signal_at": [0, 0],
+            "signal_shape": "circle", "signal_land": land, "signal_drill": drill,
+            "ground_annulus": {"inner_diameter": round(2 * annulus["inner"], 9),
+                               "outer_diameter": round(2 * annulus["outer"], 9)},
+            "ground_zone_connection": "solid",
+            "base_pad_policy": "Preserve approved source copper; null means no added copper, never remove base lands"}
+
+
+def _source_geometry(footprint, signal, ground, ground_pad, mount, data):
+    source_layer = pcbnew.F_Cu
     if signal.Padstack().Mode() != pcbnew.PADSTACK.MODE_NORMAL:
         raise SourceGeometryError("signal pad must use KiCad's ordinary padstack, with one land size on every layer")
     if signal.GetShape(source_layer) != pcbnew.PAD_SHAPE_CIRCLE:
@@ -189,15 +212,4 @@ def read_base_part(path, signal_pad="1", ground_pad="2", side="front",
     if math.hypot(*annulus["at"]) > 1e-6:
         raise SourceGeometryError("the annular ground pad must be centred on the signal pad")
     _solid_zone_connection(ground, footprint)
-    if source.read_bytes() != data:
-        raise RFError("base source changed during inspection; select it again")
-    return {"part_id": f"{source.parent.stem}:{source.stem}",
-            "sha256": hashlib.sha256(data).hexdigest(),
-            "source_filename": source.name, "approval": "librarian-approved",
-            "mount": mount, "side": side, "signal_pad": signal_pad,
-            "ground_pad": ground_pad, "signal_at": [0, 0],
-            "signal_shape": "circle", "signal_land": land, "signal_drill": drill,
-            "ground_annulus": {"inner_diameter": round(2 * annulus["inner"], 9),
-                               "outer_diameter": round(2 * annulus["outer"], 9)},
-            "ground_zone_connection": "solid",
-            "base_pad_policy": "Preserve approved source copper; null means no added copper, never remove base lands"}
+    return land, drill, annulus

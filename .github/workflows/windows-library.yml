@@ -32,4 +32,4 @@ jobs:
           $env:PYTHONPATH = "$bindings;$PWD"
           & $python -c "import pcbnew, wx; print(pcbnew.Version(), wx.version())"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          & $python -u -c "import faulthandler, unittest, wx; faulthandler.dump_traceback_later(90, exit=True); wx.Log.SetActiveTarget(wx.LogStderr()); unittest.main(module=None)" -v tests.test_gppo_rf_transition.RFNativeTests.test_library_fills_first_page_on_modal_open_and_return
+          & $python -u -c "import faulthandler, unittest, wx; faulthandler.dump_traceback_later(90, exit=True); wx.Log.SetActiveTarget(wx.LogStderr()); unittest.main(module=None)" -v tests.test_gppo_rf_transition.RFNativeTests.test_library_fills_first_page_on_modal_open_and_return tests.test_gppo_rf_transition.RFNativeTests.test_native_connector_selection_pinout_and_findings

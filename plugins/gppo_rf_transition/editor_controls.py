@@ -10,21 +10,20 @@ import wx.grid as grid
 
 from .kicad_ui.appearance import _overflow_tooltip, draw_status_icon, ui_palette
 from .kicad_ui.status import MISSING
+from .kicad_ui.units import normalize_unit
 from .model import MIL_MM
 
 
 DASH = "—"
 USE_BASE = "Use base"
 UNITS_MM = {"mil": MIL_MM, "mm": 1.0, "in": 25.4, "µm": 0.001}
-UNIT_ALIASES = {
-    "mil": "mil", "mils": "mil", "thou": "mil",
-    "mm": "mm", "millimeter": "mm", "millimeters": "mm",
-    "millimetre": "mm", "millimetres": "mm",
-    "in": "in", "inch": "in", "inches": "in", '"': "in",
-    "um": "µm", "μm": "µm", "micron": "µm", "microns": "µm",
-}
 NUMBER = re.compile(r"\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)\s*([^\d\s].*?)?\s*")
 INTEGER = re.compile(r"\s*[+-]?\d+\s*")
+
+
+def entry_unit(unit):
+    name = normalize_unit(unit)
+    return {"inch": "in", "um": "µm"}.get(name, name)
 
 
 def dimension_label(value, unit):
@@ -55,10 +54,10 @@ class NumericEntry:
             raw = str(value)
         return cls(label, kind, value, raw, unit, optional)
 
-    def with_text(self, raw):
-        if raw == self.raw:
+    def with_text(self, raw, default_unit=None):
+        unit = entry_unit(default_unit) if default_unit else self.unit
+        if raw == self.raw and unit == self.unit:
             return self
-        unit = self.unit
         try:
             if self.optional and raw.strip().casefold() == USE_BASE.casefold():
                 value = None
@@ -72,9 +71,7 @@ class NumericEntry:
                     raise ValueError
                 numeric, suffix = match.groups()
                 if self.kind == "length" and suffix:
-                    unit = UNIT_ALIASES.get(suffix.casefold())
-                    if unit is None:
-                        raise ValueError
+                    unit = entry_unit(suffix)
                 if self.kind == "angle" and suffix not in (None, "°", "deg"):
                     raise ValueError
                 # Convert the typed decimal once when it enters canonical storage.
@@ -84,7 +81,7 @@ class NumericEntry:
                 if not math.isfinite(value):
                     raise ValueError
         except (ArithmeticError, ValueError):
-            return NumericEntry(self.label, self.kind, None, raw, self.unit, self.optional, True)
+            return NumericEntry(self.label, self.kind, None, raw, unit, self.optional, True)
         return NumericEntry(self.label, self.kind, value, raw, unit, self.optional)
 
     def finding(self, path):

@@ -61,7 +61,8 @@ Status. Give the name the strongest emphasis and the state the next strongest.
    ending at the selected exit, with a labeled trace leaving it. Group
    intervening layers by count and omit empty groups.
 4. **Transition.** Open on **Signal vias**. Show the signal microvia hole and
-   pad for an SMD pin. For PTH, disable both fields. The cross-section
+   pad only for a mapped SMD signal. Disable both fields for a PTH or unresolved signal.
+   A source geometry finding preserves the identified pin type. Clicking it shows the reason in Messages. The cross-section
    shows the signal conductor and via span. **Ground vias** holds the ground
    via settings. Label the stacked/staggered choice **Pattern** and the
    radius, count and angle section **Radial Pattern**. Show calculated **Pitch**
@@ -195,7 +196,7 @@ rechecks the source hash.
 
 The four tabs share one draft. Switching tabs, selecting a preview layer,
 switching finish or changing toolbar units preserves its modified state.
-Show lengths in the selected unit and pitch in degrees. Check transition vias
+Length inputs use Workflow’s independent unit selectors. Enter or leaving the field moves a typed suffix into its selector. Changing the selector applies that unit to the entered number. Toolbar units control readouts and dimensions. Pitch stays in degrees. Check transition vias
 and added tuning lands. The nominal 23 mil footprint land with a 15 mil
 hole belongs to the footprint. Its 25 mil tuned exit has a 5 mil annulus.
 

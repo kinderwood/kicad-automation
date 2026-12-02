@@ -31,3 +31,5 @@ at this directory. The PCM builder replaces that entry with this package’s
 Python modules inside the plugin ZIP. Each consumer imports its bundled
 version privately. For a manual installation use the built ZIP, as described
 in the plugin README. [Design and review](DESIGN.md)
+
+Use `dimensions.DimensionInput` for numeric length fields with an independent mm, mil, inch or um selector. Enter and focus loss normalize a typed suffix. Changing the selector applies its unit to the current number.

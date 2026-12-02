@@ -2,7 +2,7 @@
 
 The GPPO RF Transition Designer is an independent KiCad ActionPlugin for
 librarians to author reusable transition geometry from approved connector
-footprints. Version **0.8.2** is a testing build. Supported KiCad versions run
+footprints. Version **0.8.3** is a testing build. Supported KiCad versions run
 from **10.0.0 through 10.0.8**, with automated validation at both endpoints.
 
 Install the built package for this plugin through PCM. For a manual installation,
