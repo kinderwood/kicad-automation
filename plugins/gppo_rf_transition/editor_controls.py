@@ -157,7 +157,6 @@ class LayerTable(grid.Grid):
     WIDTHS = (88, 118, 126, 96)
     MIN_WIDTHS = (38, 82, 115, 81)
     TARGET_COLUMNS = {2: "tuned_target", 3: "antipad_target"}
-    VISIBLE_ROWS = 8
 
     def __init__(self, parent, on_layer, on_edit, on_typing, on_unit, on_end):
         super().__init__(parent, style=wx.BORDER_SIMPLE)
@@ -220,12 +219,11 @@ class LayerTable(grid.Grid):
                     self.SetReadOnly(row, col, read_only)
         self.EndBatch()
         if row_delta or not self.GetMinSize().IsFullySpecified():
-            row_height = self.GetDefaultRowSize()
-            height = self.GetColLabelSize() + row_height * min(len(rows), self.VISIBLE_ROWS) + 2
-            self.SetMinSize((self.FromDIP(sum(self.MIN_WIDTHS)), height))
-            scroll_width = 18 if len(rows) > self.VISIBLE_ROWS else 0
-            self.SetMaxSize((self.FromDIP(sum(self.WIDTHS) + scroll_width + 2), height))
+            self.SetMinSize((self.FromDIP(sum(self.MIN_WIDTHS)), self.GetColLabelSize() + self.GetDefaultRowSize()))
         self.ForceRefresh()
+
+    def content_height(self):
+        return self.GetColLabelSize() + self.GetDefaultRowSize() * self.GetNumberRows() + 2
 
     def resized(self, event):
         event.Skip()
@@ -235,7 +233,7 @@ class LayerTable(grid.Grid):
         if not self or self.IsBeingDeleted():
             return
         available = self.GetClientSize().width
-        if self.GetNumberRows() > self.VISIBLE_ROWS:
+        if self.content_height() > self.GetClientSize().height:
             available -= max(12, wx.SystemSettings.GetMetric(wx.SYS_VSCROLL_X, self))
         desired = [self.FromDIP(width) for width in self.WIDTHS]
         limits = [self.FromDIP(width) for width in self.MIN_WIDTHS]

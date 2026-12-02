@@ -1584,8 +1584,27 @@ class RFNativeTests(unittest.TestCase):
                 self.assertEqual(tuple(dialog.GetSize()), (1280, 800))
                 editor.pages.SetSelection(3)
                 app.Yield()
-                dialog.SetSize((980, 640))
+                editor.pages.SetSelection(2)
                 app.Yield()
+                def wait_for_layout(predicate):
+                    # GTK commits native child positions on the next frame.
+                    for _ in range(50):
+                        app.Yield()
+                        if predicate():
+                            return
+                        wx.MilliSleep(10)
+                    self.assertTrue(predicate())
+
+                exit_page = editor.pages.GetCurrentPage()
+                self.assertLessEqual(exit_page.GetVirtualSize().width, exit_page.GetClientSize().width)
+                for control in (editor.dimensions["trace_width"], editor.dimensions["ground_pour_gap"],
+                                editor.channel_width):
+                    wait_for_layout(lambda: exit_page.GetScreenRect().Contains(control.GetScreenRect()))
+                editor.pages.SetSelection(3)
+                app.Yield()
+                wait_for_layout(lambda: table.GetGridWindow().GetClientSize().height >=
+                                10 * table.GetDefaultRowSize())
+                dialog.SetSize((980, 640))
                 self.assertEqual(tuple(dialog.GetSize()), (980, 640))
                 self.assertFalse(editor.fields["signal_via.drill"].IsEnabled())
                 self.assertFalse(editor.fields["signal_via.diameter"].IsEnabled())
@@ -1602,8 +1621,7 @@ class RFNativeTests(unittest.TestCase):
                         self.assertLessEqual(preview.GetScreenRect().Right, viewport.Right)
                         for canvas in (preview.plan, preview.section):
                             self.assertTrue(canvas.IsShownOnScreen())
-                            self.assertTrue(viewport.Contains(canvas.GetScreenRect()),
-                                            (viewport, canvas.GetScreenRect()))
+                            wait_for_layout(lambda: viewport.Contains(canvas.GetScreenRect()))
                 editor.pages.SetSelection(1)
                 original_pitch = editor.pitch.GetLabel()
                 self.assertEqual(original_pitch, "30°")

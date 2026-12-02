@@ -53,7 +53,6 @@ class RFRecipeEditor(wx.Panel):
         self.kinds, self.entries = {}, {}
         self.dimensions = {}
         self.compact_grids = []
-        self.compact = False
         self.layer_entries, self.inherited_units, self.layer_rows, self.problems = {}, {}, [], {}
         self.pending_layer = None
         self.selected_layer = None
@@ -114,7 +113,7 @@ class RFRecipeEditor(wx.Panel):
         self.layer_table = LayerTable(page, self.select_layer, self.layer_edited, self.layer_typing,
                                       self.layer_unit_changed, self.layer_edit_finished)
         self.layer_table.SetName("Layer copper and antipad diameters")
-        page.GetSizer().Add(self.layer_table, 0, wx.EXPAND | wx.ALL, self.FromDIP(12))
+        page.GetSizer().Add(self.layer_table, 1, wx.EXPAND | wx.ALL, self.FromDIP(12))
 
     def tab(self, index):
         panel = wx.Panel(self.pages) if index == LAYERS else wx.ScrolledWindow(self.pages)
@@ -193,24 +192,38 @@ class RFRecipeEditor(wx.Panel):
     def fit_tab(self):
         page = self.pages.GetCurrentPage()
         if page:
-            height = page.GetSizer().GetMinSize().height + self.FromDIP(36)
-            if self.pages.GetSelection() != LAYERS:
-                height += self.FromDIP(12)
-            self.pages.SetMinSize((self.FromDIP(330), height))
-            self.Layout()
+            layers = self.pages.GetSelection() == LAYERS
+            chrome = self.FromDIP(44)
+            content = page.GetSizer().GetMinSize().height
+            if layers:
+                # The grid scrolls inside the available editor height.
+                content = self.layer_table.content_height() + self.FromDIP(24)
+            height = content + chrome + (0 if layers else self.FromDIP(12))
+            self.definition.GetItem(self.pages).SetProportion(1 if layers else 0)
+            self.pages.SetMaxSize((-1, height if layers else -1))
+            self.pages.SetMinSize((self.FromDIP(330), chrome if layers else height))
+            self.definition.Layout()
             page.Layout()
 
     def notebook_resized(self, event):
-        width = event.GetSize().width
-        compact = 0 < width < self.FromDIP(485)
-        if compact != self.compact:
-            self.compact = compact
-            for layout in self.compact_grids:
-                if compact:
+        # Measure the native labels, dimension selectors and validation icons
+        # before placing two fields together. Font and GTK metrics vary.
+        available = event.GetSize().width - self.FromDIP(50)
+        changed = False
+        for layout in self.compact_grids:
+            widths = [0] * 6
+            for index, item in enumerate(layout.GetChildren()):
+                column = index % 6
+                widths[column] = max(widths[column], item.CalcMin().width)
+            columns = 6 if sum(widths) + 5 * layout.GetHGap() <= available else 3
+            if columns != layout.GetCols():
+                if columns == 3:
                     layout.RemoveGrowableCol(4)
-                layout.SetCols(3 if compact else 6)
-                if not compact:
+                layout.SetCols(columns)
+                if columns == 6:
                     layout.AddGrowableCol(4)
+                changed = True
+        if changed:
             self.fit_tab()
         event.Skip()
 

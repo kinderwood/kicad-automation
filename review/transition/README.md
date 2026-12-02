@@ -13,6 +13,8 @@ Native RF Transition Designer on KiCad 10.0.8, Linux/GTK. The four tab captures 
 
 | Additional state | Light | Dark |
 | --- | --- | --- |
+| Signal exit at startup size, rear-mounted PTH | [View](light/signal-exit-default.png) | [View](dark/signal-exit-default.png) |
+| Ten layers at startup size, L10 ground ring | [View](light/ten-layer-default.png) | [View](dark/ten-layer-default.png) |
 | PTH in Realistic mode | [View](light/realistic.png) | [View](dark/realistic.png) |
 | Ground microvia with a 2 mil annulus, Save enabled | [View](light/warning.png) | [View](dark/warning.png) |
 | Overlapping through vias intrude on the exit, Save disabled | [View](light/invalid.png) | [View](dark/invalid.png) |

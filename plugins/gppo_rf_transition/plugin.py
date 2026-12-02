@@ -150,7 +150,7 @@ class RFDesignerDialog(SteppedDialog):
         guidance_rows = (1, 2, 2, len(GEOMETRY_CHECKS) + 2)
         self.build_shell(toolbar, STEPS, (), DESCRIPTIONS[0], self.select_step, self.go_to_finding,
                          messages=self.messages, identity=self.build_identity,
-                         guidance_sizes=tuple(zip(DESCRIPTIONS, guidance_rows)), fixed_pages=(STEPS[0],))
+                         guidance_sizes=tuple(zip(DESCRIPTIONS, guidance_rows)), fixed_pages=(STEPS[0], STEPS[3]))
         self.build_library(self.pages[0])
         connector_page = self.pages[1]
         connector_page.SetScrollRate(0, 0)
@@ -163,7 +163,6 @@ class RFDesignerDialog(SteppedDialog):
         layers_page.FitInside()
         self.Layout()
         editor_page = self.pages[-1]
-        editor_page.SetScrollRate(0, 0)
         self.recipe_editor = RFRecipeEditor(editor_page, self.refresh_draft)
         self.recipe_editor.pages.Bind(wx.EVT_NOTEBOOK_PAGE_CHANGED, self.tab_changed)
         editor_page.GetSizer().Add(self.recipe_editor, 1, wx.EXPAND | wx.ALL, self.TAB_INSET)

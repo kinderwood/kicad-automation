@@ -62,7 +62,7 @@ Status. Give the name the strongest emphasis and the state the next strongest.
    intervening layers by count and omit empty groups.
 4. **Transition.** Open on **Signal vias**. Show the signal microvia hole and
    pad only for a mapped SMD signal. Disable both fields for a PTH or unresolved signal.
-   A source geometry finding preserves the identified pin type. Clicking it shows the reason in Messages. The cross-section
+   A source geometry finding preserves the identified pin type. Clicking it shows the reason and the footprint path in Messages. The cross-section
    shows the signal conductor and via span. **Ground vias** holds the ground
    via settings. Label the stacked/staggered choice **Pattern** and the
    radius, count and angle section **Radial Pattern**. Show calculated **Pitch**
@@ -71,14 +71,17 @@ Status. Give the name the strongest emphasis and the state the next strongest.
    **Signal exit** groups trace width and ground gap under **Transmission
    line geometry**, with **Channel width** equal to trace width plus twice
    the gap. Use the Workflow read-only cell for both calculated values, with a separate
-   label and the unit beside the value.
+   label and the unit beside the value. Measure the native labels, fields, unit selectors
+   and finding markers together. When two fields exceed the available width,
+   stack them and align Channel width with the Trace width input.
    Omit captions summarizing extent, pitch, trace length or via construction. Author the exit along local +X
    (right) and write a zero default clock. Keep clock out of the editor.
    Workflow applies the gang’s connector rotation to the footprint and
    transition together during placement. In the **Layers** tab, show Layer,
    Base copper, Tuned copper ⌀ and Antipad ⌀ in that order. Selecting a row
    shows that physical layer in the plan view. On taller stacks, scroll the
-   layer rows within the table while the headings and previews stay visible.
+   layer rows only after the grid fills the available editor height. Keep short tables
+   at their content height. While scrolling, the headings and previews stay visible.
    Base copper is a readout of the footprint or generated copper on that layer
    before signal tuning. **Use base** keeps that feature as drawn. A numeric
    entry specifies the finished signal copper diameter on that layer. Edit
@@ -126,6 +129,8 @@ route. The saved trace and clearance corridor end at the handoff.
 
 Copper colour follows physical layer number on either mount side. L1 is red
 and LN is blue. From L2 through L(N−1), repeat green, orange, teal and rose.
+Tint each ground via land 75% toward white from the physical layer colour.
+Draw a thin inside rim in the hole colour so the pad boundary is visible against a plane, annulus or disc.
 On a layer without transition copper, show the solid layer colour and only
 **No transition copper** inside the drawing. Always display the physical layer number. Clearances expose the dark canvas.
 Use the bound Figma swatches for copper, lands, holes and dimension marks.

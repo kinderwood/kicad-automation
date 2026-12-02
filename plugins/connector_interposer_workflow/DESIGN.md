@@ -30,6 +30,7 @@ The Workflow uses the shared stepped shell. [Family UI guide](../../docs/plugin-
 - Connector assignment search fields sit above their tables. The footprint
   picker starts with **Clear assignment**. Size editors for GTK and Windows.
   Commit on Enter, focus departure, unit selection or navigation as applicable.
+  Workflow and RF Designer use the same [dimension input](../../libraries/kicad_ui/README.md) for lengths.
 - Define RF gangs places the gang list, the selected gang’s tabbed editor and
   the gang preview in separate labeled groups. Changing editor tabs keeps the
   preview in place.

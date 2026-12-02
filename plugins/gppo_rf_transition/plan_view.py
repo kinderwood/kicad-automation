@@ -18,13 +18,13 @@ class _LayerColors(NamedTuple):
 
 
 # Preview palette in the Transition geometry Spec.
-_TOP = _LayerColors("#c83434", "#e9aeae", "#5a1717", "#641a1a", "#d87171", "#d87171")
-_BOTTOM = _LayerColors("#4d7fc4", "#86a8d7", "#233958", "#233958", "#82a5d6", "#82a5d6")
+_TOP = _LayerColors("#c83434", "#f1cccc", "#5a1717", "#641a1a", "#d87171", "#d87171")
+_BOTTOM = _LayerColors("#4d7fc4", "#d2dff0", "#233958", "#233958", "#82a5d6", "#82a5d6")
 _INNER = (
-    _LayerColors("#7fc87f", "#a8daa8", "#395a39", "#406440", "#a8daa8", "#a8daa8"),
-    _LayerColors("#ce7d2c", "#dea770", "#5d3814", "#673f16", "#dea770", "#dea770"),
-    _LayerColors("#4fcbcb", "#87dcdc", "#245b5b", "#245b5b", "#76d6d6", "#76d6d6"),
-    _LayerColors("#db628b", "#e99eb7", "#632c3f", "#632c3f", "#e58bad", "#e58bad"),
+    _LayerColors("#7fc87f", "#dff1df", "#395a39", "#406440", "#a8daa8", "#a8daa8"),
+    _LayerColors("#ce7d2c", "#f3deca", "#5d3814", "#673f16", "#dea770", "#dea770"),
+    _LayerColors("#4fcbcb", "#d3f2f2", "#245b5b", "#245b5b", "#76d6d6", "#76d6d6"),
+    _LayerColors("#db628b", "#f6d8e2", "#632c3f", "#632c3f", "#e58bad", "#e58bad"),
 )
 _CANVAS = "#001023"
 _DIMENSION = "#ffffff"
@@ -136,8 +136,10 @@ def paint_plan(graphics, width, height, font, geometry, layer, dimensions, unit)
     _circle(graphics, _BORE if pth else colors.signal_hole, cx, cy, hole / 2 * scale)
     for via in ground_vias:
         x, y = via["at"]
+        radius = (via["diameter"] or 0) / 2 * scale
+        _circle(graphics, colors.ground_hole, cx + x * scale, cy - y * scale, radius)
         _circle(graphics, colors.ground_land, cx + x * scale, cy - y * scale,
-                (via["diameter"] or 0) / 2 * scale)
+                max(0, radius - min(1, radius / 4)))
     for via in ground_vias:
         x, y = via["at"]
         _circle(graphics, colors.ground_hole, cx + x * scale, cy - y * scale,

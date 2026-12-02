@@ -1,6 +1,6 @@
 """Independent librarian RF authoring plugin; file artifacts are its only handoff."""
 
-__version__ = "0.8.4"
+__version__ = "0.8.5"
 
 # Pure recipe tooling remains usable outside KiCad. KiCad loads and registers the
 # ActionPlugin when pcbnew is present; a broken KiCad import is not hidden.

@@ -22,6 +22,10 @@ gangs step is the reference for a tabbed editor beside a persistent preview.
 The family guide covers titled view groups and the read-only cells used for
 calculated values beside inputs. [Family interaction rules](../../docs/plugin-ui.md#make-the-interaction-familiar)
 
+For a page whose notebook or grid owns scrolling, use a fixed page host so the
+child receives the available client area on first open and after navigation.
+Use the shared dimension field for a numeric length and its independent unit selector.
+
 Checklist rows can include a second line for a measurement or limit.
 Both lines select the same finding. Reserve the extra row when sizing the blue box.
 
