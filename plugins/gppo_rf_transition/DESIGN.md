@@ -71,9 +71,9 @@ Status. Give the name the strongest emphasis and the state the next strongest.
    **Signal exit** groups trace width and ground gap under **Transmission
    line geometry**, with **Channel width** equal to trace width plus twice
    the gap. Use the Workflow read-only cell for both calculated values, with a separate
-   label and the unit beside the value. Measure the native labels, fields, unit selectors
-   and finding markers together. When two fields exceed the available width,
-   stack them and align Channel width with the Trace width input.
+   label and the unit beside the value. Keep Signal microvia, Vias and Transmission line geometry
+   in one field column at every window width. Keep the Radial Pattern pairs
+   Radius/Count and Start/End on their own rows, with Pitch below.
    Omit captions summarizing extent, pitch, trace length or via construction. Author the exit along local +X
    (right) and write a zero default clock. Keep clock out of the editor.
    Workflow applies the gang’s connector rotation to the footprint and
@@ -129,8 +129,8 @@ route. The saved trace and clearance corridor end at the handoff.
 
 Copper colour follows physical layer number on either mount side. L1 is red
 and LN is blue. From L2 through L(N−1), repeat green, orange, teal and rose.
-Tint each ground via land 75% toward white from the physical layer colour.
-Draw a thin inside rim in the hole colour so the pad boundary is visible against a plane, annulus or disc.
+Fill each ground via land to its diameter with a 50% white tint of the plane colour.
+Draw the darker hole directly inside the land with no outer stroke.
 On a layer without transition copper, show the solid layer colour and only
 **No transition copper** inside the drawing. Always display the physical layer number. Clearances expose the dark canvas.
 Use the bound Figma swatches for copper, lands, holes and dimension marks.

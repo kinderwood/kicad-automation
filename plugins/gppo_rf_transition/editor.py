@@ -52,7 +52,6 @@ class RFRecipeEditor(wx.Panel):
         self.fields, self.field_paths, self.field_marks = {}, {}, {}
         self.kinds, self.entries = {}, {}
         self.dimensions = {}
-        self.compact_grids = []
         self.layer_entries, self.inherited_units, self.layer_rows, self.problems = {}, {}, [], {}
         self.pending_layer = None
         self.selected_layer = None
@@ -78,18 +77,17 @@ class RFRecipeEditor(wx.Panel):
         self.preview = TransitionPreview(self, self.select_layer)
         body.Add(self.preview, 1, wx.EXPAND)
         self.pages.Bind(wx.EVT_NOTEBOOK_PAGE_CHANGED, self.tab_changed)
-        self.pages.Bind(wx.EVT_SIZE, self.notebook_resized)
         self.set_recipe(default_recipe())
         self.apply_theme()
 
     def build_tabs(self):
         page = self.tab(SIGNAL_VIAS)
-        form = self.section(page, "Signal microvia", (84, 84), reflow=True)
+        form = self.section(page, "Signal microvia", (84,))
         self.add_field(form, SIGNAL_VIAS, "signal_via.drill", "Hole", "length", "Signal via hole")
         self.add_field(form, SIGNAL_VIAS, "signal_via.diameter", "Pad", "length", "Signal via pad")
 
         page = self.tab(GROUND_VIAS)
-        form = self.section(page, "Vias", (64, 58), reflow=True)
+        form = self.section(page, "Vias", (64,))
         self.via_type = self.add_field(form, GROUND_VIAS, "ground_via.via_type", "Type",
                                       choices=VIA_TYPES)
         self.pattern = self.add_field(form, GROUND_VIAS, "ground_via.construction", "Pattern",
@@ -104,7 +102,7 @@ class RFRecipeEditor(wx.Panel):
         self.pitch = self.add_readout(form, "Pitch", width=90)
 
         page = self.tab(SIGNAL_EXIT)
-        form = self.section(page, "Transmission line geometry", (100, 84), reflow=True)
+        form = self.section(page, "Transmission line geometry", (100,))
         self.add_field(form, SIGNAL_EXIT, "trace_width", "Trace width", "length")
         self.add_field(form, SIGNAL_EXIT, "ground_pour_gap", "Ground gap", "length")
         self.channel_width = self.add_readout(form, "Channel width")
@@ -123,17 +121,16 @@ class RFRecipeEditor(wx.Panel):
         self.pages.AddPage(panel, TABS[index])
         return panel
 
-    def section(self, page, title, label_widths, *, reflow=False):
+    def section(self, page, title, label_widths):
         panel = wx.Panel(page, style=wx.BORDER_SIMPLE)
         outer = wx.BoxSizer(wx.VERTICAL)
         caption = wx.StaticText(panel, label=title)
         caption.SetFont(caption.GetFont().Bold())
         outer.Add(caption, 0, wx.EXPAND | wx.BOTTOM, self.FromDIP(5))
-        work = wx.FlexGridSizer(cols=6, hgap=self.FromDIP(6), vgap=self.FromDIP(5))
+        work = wx.FlexGridSizer(cols=3 * len(label_widths), hgap=self.FromDIP(6), vgap=self.FromDIP(5))
         work.AddGrowableCol(1)
-        work.AddGrowableCol(4)
-        if reflow:
-            self.compact_grids.append(work)
+        if len(label_widths) == 2:
+            work.AddGrowableCol(4)
         outer.Add(work, 0, wx.EXPAND)
         outer_item = wx.BoxSizer(wx.VERTICAL)
         outer_item.Add(outer, 0, wx.EXPAND | wx.ALL, self.FromDIP(9))
@@ -144,7 +141,7 @@ class RFRecipeEditor(wx.Panel):
 
     def add_label(self, form, label):
         parent, work, label_widths = form
-        column = (work.GetItemCount() % 6) // 3
+        column = (work.GetItemCount() // 3) % len(label_widths)
         caption = wx.StaticText(parent, label=f"{label}:")
         width = min(self.FromDIP(label_widths[column]), caption.GetBestSize().width + self.FromDIP(15))
         caption.SetMinSize((width, -1))
@@ -204,28 +201,6 @@ class RFRecipeEditor(wx.Panel):
             self.pages.SetMinSize((self.FromDIP(330), chrome if layers else height))
             self.definition.Layout()
             page.Layout()
-
-    def notebook_resized(self, event):
-        # Measure the native labels, dimension selectors and validation icons
-        # before placing two fields together. Font and GTK metrics vary.
-        available = event.GetSize().width - self.FromDIP(50)
-        changed = False
-        for layout in self.compact_grids:
-            widths = [0] * 6
-            for index, item in enumerate(layout.GetChildren()):
-                column = index % 6
-                widths[column] = max(widths[column], item.CalcMin().width)
-            columns = 6 if sum(widths) + 5 * layout.GetHGap() <= available else 3
-            if columns != layout.GetCols():
-                if columns == 3:
-                    layout.RemoveGrowableCol(4)
-                layout.SetCols(columns)
-                if columns == 6:
-                    layout.AddGrowableCol(4)
-                changed = True
-        if changed:
-            self.fit_tab()
-        event.Skip()
 
     def tab_changed(self, event):
         self.fit_tab()

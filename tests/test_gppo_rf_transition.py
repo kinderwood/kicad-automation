@@ -1600,6 +1600,21 @@ class RFNativeTests(unittest.TestCase):
                 for control in (editor.dimensions["trace_width"], editor.dimensions["ground_pour_gap"],
                                 editor.channel_width):
                     wait_for_layout(lambda: exit_page.GetScreenRect().Contains(control.GetScreenRect()))
+                # A wider window may stretch the inputs, but each keeps its row.
+                for width in (980, 1600, 1280):
+                    dialog.SetSize((width, 800))
+                    for tab, fields in (
+                        (0, ["signal_via.drill", "signal_via.diameter"]),
+                        (1, ["ground_via.via_type", "ground_via.construction",
+                             "ground_via.drill", "ground_via.diameter"]),
+                        (2, ["trace_width", "ground_pour_gap"]),
+                    ):
+                        editor.pages.SetSelection(tab)
+                        app.Yield()
+                        borders = [editor.field_marks[path][0] for path in fields]
+                        for first, second in zip(borders, borders[1:]):
+                            wait_for_layout(lambda: first.GetPosition().x == second.GetPosition().x
+                                            and first.GetRect().Bottom < second.GetRect().Top)
                 editor.pages.SetSelection(3)
                 app.Yield()
                 wait_for_layout(lambda: table.GetGridWindow().GetClientSize().height >=
