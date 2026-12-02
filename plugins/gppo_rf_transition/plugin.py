@@ -539,7 +539,8 @@ class RFDesignerDialog(SteppedDialog):
             findings = []
             if source_error:
                 if self.connector.geometry_error:
-                    findings.append({"code": "source-geometry", "message": str(source_error), "targets": ()})
+                    findings.append({"code": "source-geometry",
+                                     "message": f"{source_error}\n{self.connector.base_path}", "targets": ()})
                 else:
                     findings.append({"code": "connector", "message": str(source_error), "targets": ("connector",)})
             if not capability_report(pcbnew.Version())["supported"]:
@@ -705,9 +706,17 @@ class RFDesignerDialog(SteppedDialog):
         self.table.set_active(path)
         self.refresh_draft()
 
-    def can_leave_draft(self):
+    def can_leave_draft(self, *, exiting=False):
         if not self.modified:
             return True
+        if not self.save_button.IsEnabled():
+            message = (f'The unsaved transition "{self.active_name}" will be lost.'
+                       if self.saved_artifact is None else
+                       f'Unsaved edits to "{self.active_name}" will be lost.')
+            with wx.MessageDialog(self, message, "Unsaved transition",
+                                  wx.OK | wx.CANCEL | wx.CANCEL_DEFAULT | wx.ICON_WARNING) as dialog:
+                dialog.SetOKCancelLabels("Exit" if exiting else "Discard", "Cancel")
+                return dialog.ShowModal() == wx.ID_OK
         with wx.MessageDialog(self, f"Save changes to {self.active_name}?",
                               "Unsaved transition", wx.YES_NO | wx.CANCEL | wx.CANCEL_DEFAULT |
                               wx.ICON_QUESTION) as dialog:
@@ -813,7 +822,7 @@ class RFDesignerDialog(SteppedDialog):
     def close(self, event):
         if self.current_step == 2:
             self.layers.commit_count()
-        if not self.can_leave_draft():
+        if not self.can_leave_draft(exiting=True):
             if isinstance(event, wx.CloseEvent):
                 event.Veto()
             return

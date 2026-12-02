@@ -1238,6 +1238,9 @@ class RFNativeTests(unittest.TestCase):
         from gppo_rf_transition.native import read_base_part
         from gppo_rf_transition.plugin import RFDesignerDialog
 
+        example = ROOT / "examples/gppo_demo/library/Example.pretty/GPPO_B012_L13_01_EXPERIMENTAL.kicad_mod"
+        self.assertEqual(read_base_part(example, approved=True)["ground_zone_connection"], "solid")
+
         app = wx.GetApp() or wx.App(False)
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -1282,6 +1285,7 @@ class RFNativeTests(unittest.TestCase):
                 self.assertEqual(connector.table.results.GetItemCount(), 1)
                 connector.table.results.Select(0)
                 app.Yield()
+                self.assertEqual(connector.table.results.GetItemFont(0).GetWeight(), wx.FONTWEIGHT_BOLD)
                 self.assertEqual(connector.base_path, smd)
                 self.assertEqual(connector.pinout_values, ("1", "2"))
                 self.assertEqual(dialog.checklist.lines[0].status, DONE)
@@ -1290,11 +1294,21 @@ class RFNativeTests(unittest.TestCase):
                 self.assertEqual(dialog.step_list.statuses[1], MISSING)
                 self.assertFalse(dialog.save_button.IsEnabled())
 
+                with patch.object(wx, "MessageDialog") as prompt:
+                    modal = prompt.return_value.__enter__.return_value
+                    modal.ShowModal.return_value = wx.ID_CANCEL
+                    self.assertFalse(dialog.can_leave_draft(exiting=True))
+                    self.assertIn('unsaved transition "launch-L3"', prompt.call_args.args[1])
+                    modal.SetOKCancelLabels.assert_called_with("Exit", "Cancel")
+                    modal.ShowModal.return_value = wx.ID_OK
+                    self.assertTrue(dialog.can_leave_draft(exiting=True))
+
                 # A filter can hide the chosen connector without clearing its mapping.
                 name_filter.SetValue("no match")
                 self.assertIsNone(connector.table.selected_key)
                 self.assertEqual(connector.source_id, "Approved alias:renumbered")
                 name_filter.SetValue("numbered")
+                self.assertEqual(connector.table.results.GetItemFont(0).GetWeight(), wx.FONTWEIGHT_BOLD)
                 self.assertEqual(connector.table.selected_key, connector.source_id)
                 self.assertEqual(connector.pinout_values, ("1", "2"))
 

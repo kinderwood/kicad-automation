@@ -40,7 +40,7 @@ Status. Give the name the strongest emphasis and the state the next strongest.
    name. **Duplicate** copies the selected saved file to
    a new name immediately, adds its row and opens the copy after the write
    succeeds. Keep the current edits safe when switching files.
-2. **Connector.** Locate the specified footprint.
+2. **Connector.** Locate the specified footprint. Bold the assigned connector across the whole row.
    Search by footprint name and filter by library and signal pin type, with
    each control beneath its column heading. **Pinout** holds the
    signal and ground mapping, defaulting to pads 1 and 2. Use a green check for
@@ -166,7 +166,8 @@ in its step’s blue checklist and mark every affected step. Keep the current
 page, focus and scroll position until the user navigates.
 An unchanged file keeps its timestamp. Confirm before replacing different
 content. On a write failure, show the destination and reason, keep the edits
-and allow retry or a folder change. Update the saved state only after success.
+and allow retry or a folder change. If Save is disabled on exit, identify the unsaved
+transition or edits that will be lost and offer Exit and Cancel, defaulting to Cancel. Update the saved state only after success.
 
 ### Visual review states
 

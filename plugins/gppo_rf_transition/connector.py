@@ -170,6 +170,7 @@ class ConnectorPage(wx.Panel):
     def set_part(self, part):
         self.part = part
         self.source_id = part["part_id"] if part else None
+        self.table.set_active(self.source_id)
         self.base_path = None
         self.pinned_source_hash = None
         self.error = None
@@ -215,6 +216,7 @@ class ConnectorPage(wx.Panel):
         if key not in self.entries or (key == self.source_id and not recheck):
             return
         self.source_id = key
+        self.table.set_active(self.source_id)
         self.base_path = self.entries[key].path
         self.pinned_source_hash = None
         if self.table.selected_key != key:
