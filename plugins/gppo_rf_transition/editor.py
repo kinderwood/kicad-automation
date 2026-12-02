@@ -5,7 +5,7 @@ from dataclasses import replace
 
 import wx
 
-from .editor_controls import DASH, FieldMarker, LayerTable, NumericEntry, dimension_label
+from .editor_controls import DASH, USE_MINIMUM, FieldMarker, LayerTable, NumericEntry, dimension_label
 from .kicad_ui.appearance import ui_palette
 from .kicad_ui.dimensions import DimensionInput
 from .kicad_ui.units import normalize_unit, parse_dimension
@@ -353,6 +353,14 @@ class RFRecipeEditor(wx.Panel):
                 settings[group]["overrides"].append({"layer": int(layer), "diameter": entry.value})
             else:
                 set_parameter(settings, path, entry.value)
+        # The recipe can encode identical rows compactly. Editing the exit cell
+        # must preserve every other row, including during a partial text edit.
+        antipads = settings["antipads"]
+        starting_exit = self.recipe["parameters"]["antipads"]["exit"]
+        if antipads["exit"] != starting_exit:
+            values = {row["layer"]: row["diameter"] for row in antipads["overrides"]}
+            antipads["overrides"] = [{"layer": layer, "diameter": values.get(layer, starting_exit)}
+                                    for layer in self.eligible]
         return settings
 
     def draft_errors(self):
@@ -410,7 +418,10 @@ class RFRecipeEditor(wx.Panel):
         # value with the inherited diameter from before the edit.
         if self.pending_layer and self.pending_layer[0] == path:
             prior = self.pending_layer[2]
-        updated = prior.with_text(raw)
+        if column == "antipad" and raw == USE_MINIMUM and row.get("minimum_antipad") is not None:
+            updated = NumericEntry.from_value(prior.label, prior.kind, row["minimum_antipad"], prior.unit)
+        else:
+            updated = prior.with_text(raw)
         self.pending_layer = None
         if path in self.layer_entries or prior.value != updated.value or updated.invalid:
             self.layer_entries[path] = updated

@@ -741,10 +741,12 @@ class _DraftReview:
         for layer, (diameter, target) in antipads.items():
             row = rows[layer]
             row.update(antipad=diameter, antipad_target=target)
+            signal_size = max(row[key] or 0 for key in ("base", "hole", "tuned"))
+            minimum = signal_size + 2 * gap if signal_size and gap is not None else None
+            row["minimum_antipad"] = minimum
             if diameter is None:
                 continue
-            signal_size = max(row[key] or 0 for key in ("base", "hole", "tuned"))
-            if gap is not None and signal_size and diameter < signal_size + 2 * gap:
+            if minimum is not None and diameter < minimum:
                 self.finding("antipad", f"L{layer}: antipad must include signal copper and configured "
                              f"ground-pour gap ({signal_size + 2 * gap:g} mm minimum).",
                              target, "ground_pour_gap", row["tuned_target"])

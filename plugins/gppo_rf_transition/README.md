@@ -2,7 +2,7 @@
 
 The GPPO RF Transition Designer is an independent KiCad ActionPlugin for
 librarians to author reusable transition geometry from approved connector
-footprints. Version **0.8.6** is a testing build. Supported KiCad versions run
+footprints. Version **0.8.7** is a testing build. Supported KiCad versions run
 from **10.0.0 through 10.0.8**, with automated validation at both endpoints.
 
 Install the built package for this plugin through PCM. For a manual installation,
@@ -28,7 +28,9 @@ plugin.
    always the top face. If a smaller count excludes the exit, choose a new one.
 5. On **Transition**, enter the simulation dimensions on **Signal vias**, **Ground vias**,
    **Signal exit** and **Layers**. Both previews update as you edit. Select a
-   layer to inspect its copper. The blue box identifies settings to revisit.
+   layer to inspect its copper. Editing a diameter changes only that row.
+   Choose **Use base** for the existing signal copper or **Use minimum** in an
+   antipad’s unit menu to enter the current minimum clearance diameter. The blue box identifies settings to revisit.
    Annular-ring warnings allow saving. Blocking findings disable Save.
 6. Use toolbar **Save** to write the transition into the library. A new
    transition appears in the list after its first successful save. Confirm

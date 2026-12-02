@@ -84,10 +84,10 @@ Status. Give the name the strongest emphasis and the state the next strongest.
    at their content height. While scrolling, the headings and previews stay visible.
    Base copper is a readout of the footprint or generated copper on that layer
    before signal tuning. **Use base** keeps that feature as drawn. A numeric
-   entry specifies the finished signal copper diameter on that layer. Edit
-   mount and exit values in their recipe fields. For other eligible rows,
-   preserve uniform inner tuning and inherited exit antipads unless the user
-   edits that layer. Store a physical-layer override for the exception. On a
+   entry specifies the finished signal copper diameter on that layer. Edit each physical row independently, including during typing.
+   The initial pattern may repeat values. An antipad cell’s unit menu offers
+   **Use minimum** to enter that layer’s current signal diameter plus twice the
+   ground gap as a numeric value. On a
    PTH opposite face the tuning starts at Use base. Beyond an SMD exit both
    tuning columns are disabled. The disc is read-only base copper. The ground via pad diameter comes from the
    ground via stack. Enclose the tabbed editor in a native static box labeled
@@ -218,7 +218,7 @@ A blocking finding takes precedence and disables Save.
 Compare the four native tabs with their reference frames at 1280 × 800.
 Also check the 980 × 640 window, 30-layer scrolling, back-mounted SMD,
 warning-only Save and recovery from overlapping ground lands and an obstructed
-exit. Reopening a recipe preserves inherited values and layer exceptions.
+exit. Reopening a recipe preserves each physical layer’s diameters.
 
 ### Starting recipe
 

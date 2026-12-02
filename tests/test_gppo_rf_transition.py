@@ -1693,6 +1693,19 @@ class RFNativeTests(unittest.TestCase):
                 self.assertEqual({entry["layer"]: entry["diameter"] for entry in tuned["overrides"]},
                                  {2: 0.654321987, 3: 0.66})
                 self.assertEqual(editor.draft_parameters()["antipads"], params["antipads"])
+                # Editing the exit antipad must never shift another physical row,
+                # even while the typed value is incomplete.
+                original = [row["antipad"] for row in editor.layer_rows]
+                editor.layer_typing(15, 3, "")
+                self.assertEqual([row["antipad"] for row in editor.layer_rows if row["layer"] != 16],
+                                 original[:15] + original[16:])
+                editor.layer_edit_finished("antipads.exit")
+                editor.layer_edited("antipads.exit", "Use minimum")
+                self.assertEqual(editor.layer_rows[15]["antipad"], editor.layer_rows[15]["minimum_antipad"])
+                self.edit_layer_cell(table, 16, 3, "1.2 mm")
+                expected_rows = original[:]
+                expected_rows[15] = 1.2
+                self.assertEqual([row["antipad"] for row in editor.layer_rows], expected_rows)
                 editor.pages.SetSelection(2)
                 editor.fields["trace_width"].SetValue("0.25987654321 mm")
                 dialog.unit_button.press()
@@ -1703,7 +1716,8 @@ class RFNativeTests(unittest.TestCase):
                 dialog.open_transition(source)
                 saved = rf.load_artifact(source, reopen=True)
                 self.assertEqual(saved["recipe"]["parameters"]["signal_pads"], tuned)
-                self.assertEqual(saved["recipe"]["parameters"]["antipads"], params["antipads"])
+                self.assertEqual([row["antipad"] for row in rf.review_draft(saved["recipe"])["geometry"]["layers"]],
+                                 expected_rows)
                 self.assertEqual(saved["recipe"]["parameters"]["trace_width"], 0.25987654321)
                 self.assertEqual(saved["recipe"]["parameters"]["clock_deg"], 0)
                 self.assertEqual(dialog.parameters, saved["recipe"]["parameters"])

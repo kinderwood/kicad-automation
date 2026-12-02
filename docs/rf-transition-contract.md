@@ -77,7 +77,8 @@ the other inner layers within the signal span or customize individual layers.
 
 Set the mount antipad separately. The exit, all other inner layers that
 require an antipad, and the opposite outer face of a through-hole pin
-share the same starting antipad diameter. All these settings are editable.
+share the same starting antipad diameter. In the Layers editor each diameter is independently editable. Changing the exit
+antipad preserves every other layer’s current diameter.
 
 ### Ground via ring
 

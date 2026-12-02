@@ -16,6 +16,7 @@ from .model import MIL_MM
 
 DASH = "—"
 USE_BASE = "Use base"
+USE_MINIMUM = "Use minimum"
 UNITS_MM = {"mil": MIL_MM, "mm": 1.0, "in": 25.4, "µm": 0.001}
 NUMBER = re.compile(r"\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)\s*([^\d\s].*?)?\s*")
 INTEGER = re.compile(r"\s*[+-]?\d+\s*")
@@ -290,10 +291,11 @@ class LayerTable(grid.Grid):
             item.Check(name == unit)
             menu.Bind(wx.EVT_MENU, lambda _event, target=path, selected=name:
                       self.on_unit(target, selected), item)
-        if col == 2:
+        if col == 2 or self.rows[row].get("minimum_antipad") is not None:
+            action = USE_BASE if col == 2 else USE_MINIMUM
             menu.AppendSeparator()
-            base = menu.Append(wx.ID_ANY, USE_BASE)
-            menu.Bind(wx.EVT_MENU, lambda _event: self.on_edit(path, USE_BASE), base)
+            base = menu.Append(wx.ID_ANY, action)
+            menu.Bind(wx.EVT_MENU, lambda _event: self.on_edit(path, action), base)
         self.PopupMenu(menu)
         menu.Destroy()
 
